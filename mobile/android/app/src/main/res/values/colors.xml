@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Saffron from the "night pantry" palette; matches the in-app accent. -->
+    <color name="ic_launcher_background">#F4B33D</color>
+    <color name="sravanam_splash">#0E1715</color>
+</resources>

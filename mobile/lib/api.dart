@@ -1,0 +1,227 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import 'config.dart';
+import 'models.dart';
+
+/// Anything the server said, or failed to say, in a form the UI can show.
+class ApiException implements Exception {
+  ApiException(this.status, this.message);
+
+  /// 0 means the request never reached the server.
+  final int status;
+  final String message;
+
+  bool get unauthorized => status == 401;
+
+  String get friendly {
+    switch (status) {
+      case 0:
+        return "Couldn't reach the server. Check your connection and the server address in Settings.";
+      case 401:
+        return 'Your session has expired. Please sign in again.';
+      case 403:
+        return "That account isn't allowed to do this.";
+      case 404:
+        return 'That item is no longer available.';
+      case 429:
+        return 'Too many requests just now. Try again in a moment.';
+      default:
+        if (status >= 500) {
+          return 'The server had a problem. Try again shortly. ($status)';
+        }
+        return message;
+    }
+  }
+
+  @override
+  String toString() => 'ApiException($status): $message';
+}
+
+/// Thin, explicit client over the FastAPI surface at `/openapi.json`.
+///
+/// Routers are mounted at the root (`/catalog/series`, not `/api/catalog/...`).
+class Api {
+  Api({String? baseUrl}) : baseUrl = Config.normaliseBase(baseUrl ?? '');
+
+  String baseUrl;
+  String? token;
+
+  final http.Client _client = http.Client();
+
+  static const Duration _timeout = Duration(seconds: 25);
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    final base = Uri.parse('$baseUrl$path');
+    if (query == null || query.isEmpty) return base;
+    return base.replace(queryParameters: {...base.queryParameters, ...query});
+  }
+
+  Map<String, String> get _jsonHeaders => {
+    'Accept': 'application/json',
+    'Content-Type': 'application/json',
+    if (token != null) 'Authorization': 'Bearer $token',
+  };
+
+  /// Headers a media request needs. `just_audio` can send these; a browser's
+  /// `<audio>` element cannot, which is why the web client still uses `?token=`.
+  Map<String, String> get mediaHeaders => {
+    if (token != null) 'Authorization': 'Bearer $token',
+  };
+
+  Uri streamUri(int itemId) => _uri('/media/$itemId/stream');
+
+  Future<dynamic> _send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    Map<String, String>? query,
+  }) async {
+    final request = http.Request(method, _uri(path, query))
+      ..headers.addAll(_jsonHeaders);
+    if (body != null) request.body = jsonEncode(body);
+
+    http.Response response;
+    try {
+      final streamed = await _client.send(request).timeout(_timeout);
+      response = await http.Response.fromStream(streamed);
+    } on SocketException catch (e) {
+      throw ApiException(0, 'Network unreachable: ${e.message}');
+    } on HttpException catch (e) {
+      throw ApiException(0, 'Network error: ${e.message}');
+    } on Exception catch (e) {
+      // Timeouts, TLS failures and closed sockets all land here; keep the reason
+      // instead of a bare "Request failed", which tells nobody anything.
+      throw ApiException(0, 'Request failed: $e');
+    }
+
+    final raw = response.body;
+    dynamic decoded;
+    if (raw.isNotEmpty) {
+      try {
+        decoded = jsonDecode(raw);
+      } on FormatException {
+        decoded = null;
+      }
+    }
+
+    if (response.statusCode >= 400) {
+      throw ApiException(response.statusCode, _detail(decoded) ?? response.reasonPhrase ?? 'Request failed');
+    }
+    return decoded;
+  }
+
+  /// FastAPI says either `{"detail": "..."}` or a validation array.
+  String? _detail(dynamic decoded) {
+    if (decoded is! Map) return null;
+    final detail = decoded['detail'];
+    if (detail is String) return detail;
+    if (detail is List && detail.isNotEmpty) {
+      final first = detail.first;
+      if (first is Map && first['msg'] is String) return first['msg'] as String;
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- auth
+
+  Future<({String token, User user})> register({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    final j = await _send(
+      'POST',
+      '/auth/register',
+      body: {'name': name.trim(), 'email': email.trim(), 'password': password},
+    );
+    return _authResult(j);
+  }
+
+  Future<({String token, User user})> login({
+    required String email,
+    required String password,
+  }) async {
+    final j = await _send(
+      'POST',
+      '/auth/login',
+      body: {'email': email.trim(), 'password': password},
+    );
+    return _authResult(j);
+  }
+
+  ({String token, User user}) _authResult(dynamic j) {
+    final map = j as Map<String, dynamic>;
+    final t = map['access_token'] as String?;
+    final u = map['user'];
+    if (t == null || u is! Map<String, dynamic>) {
+      throw ApiException(500, 'The server sent an unexpected sign-in response.');
+    }
+    return (token: t, user: User.fromJson(u));
+  }
+
+  Future<User> me() async {
+    final j = await _send('GET', '/auth/me');
+    return User.fromJson(j as Map<String, dynamic>);
+  }
+
+  // ------------------------------------------------------------- catalog
+
+  Future<List<Series>> series() async {
+    final j = await _send('GET', '/catalog/series');
+    return (j as List<dynamic>)
+        .map((e) => Series.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<SeriesDetail> seriesDetail(int id) async {
+    final j = await _send('GET', '/catalog/series/$id');
+    return SeriesDetail.fromJson(j as Map<String, dynamic>);
+  }
+
+  Future<Item> item(int id) async {
+    final j = await _send('GET', '/catalog/items/$id');
+    return Item.fromJson(j as Map<String, dynamic>);
+  }
+
+  // ------------------------------------------------------------ progress
+
+  Future<List<Resume>> resume() async {
+    final j = await _send('GET', '/progress');
+    return (j as List<dynamic>)
+        .map((e) => Resume.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> putProgress(int itemId, double positionS) async {
+    await _send(
+      'PUT',
+      '/progress/$itemId',
+      body: {'position_s': positionS.isNegative ? 0 : positionS},
+    );
+  }
+
+  Future<void> clearProgress(int itemId) async {
+    await _send('DELETE', '/progress/$itemId');
+  }
+
+  // ------------------------------------------------------------ requests
+
+  Future<List<MyRequest>> myRequests() async {
+    final j = await _send('GET', '/requests/mine');
+    return (j as List<dynamic>)
+        .map((e) => MyRequest.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<MyRequest> createRequest({required String title, String? notes}) async {
+    final j = await _send(
+      'POST',
+      '/requests',
+      body: {'title': title.trim(), 'notes': (notes ?? '').trim()},
+    );
+    return MyRequest.fromJson(j as Map<String, dynamic>);
+  }
+}

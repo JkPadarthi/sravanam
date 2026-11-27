@@ -1,0 +1,101 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'api.dart';
+import 'models.dart';
+import 'scope.dart';
+import 'screens/player_screen.dart';
+
+/// Start playing one item inside a series.
+Future<void> playItem(
+  BuildContext context, {
+  required Series series,
+  required List<Item> items,
+  required int index,
+  double startAt = 0,
+}) async {
+  final state = AppScope.read(context);
+  try {
+    await state.playback.openSeries(
+      series: series,
+      items: items,
+      index: index,
+      startAt: startAt,
+    );
+    if (context.mounted) await openPlayer(context);
+  } on ApiException catch (e) {
+    if (context.mounted) showSnack(context, e.friendly);
+  } on Exception {
+    if (context.mounted) showSnack(context, 'Could not start playback.');
+  }
+}
+
+/// Resume a row from "Continue listening": needs the series list, which the
+/// resume payload does not embed.
+Future<void> playResume(BuildContext context, Resume resume) async {
+  final state = AppScope.read(context);
+  try {
+    final detail = await state.loadSeries(resume.item.seriesId);
+    var index = detail.items.indexWhere((i) => i.id == resume.itemId);
+    if (index < 0) index = 0;
+    await state.playback.openSeries(
+      series: detail.series,
+      items: detail.items,
+      index: index,
+      startAt: resume.positionS,
+    );
+    if (context.mounted) await openPlayer(context);
+  } on ApiException catch (e) {
+    if (context.mounted) showSnack(context, e.friendly);
+  }
+}
+
+/// Play an episode that lives on the phone.
+Future<void> playOffline(BuildContext context, OfflineItem offline) async {
+  final state = AppScope.read(context);
+  final series =
+      state.seriesOf(offline.seriesId) ??
+      Series(
+        id: offline.seriesId,
+        title: offline.seriesTitle,
+        speaker: '',
+        category: '',
+        description: null,
+        itemCount: 1,
+        durationS: 0,
+        coverUrl: null,
+      );
+  final item = Item(
+    id: offline.itemId,
+    seriesId: offline.seriesId,
+    title: offline.title,
+    indexNo: 0,
+    durationS: 0,
+    sizeBytes: offline.bytes,
+  );
+  await state.playback.openSeries(series: series, items: [item], index: 0);
+  if (context.mounted) await openPlayer(context);
+}
+
+/// Download an episode, reporting progress and failure where the user is looking.
+Future<void> downloadItem(BuildContext context, {required Series series, required Item item}) async {
+  final state = AppScope.read(context);
+  try {
+    await state.downloads.download(
+      item: item,
+      series: series,
+      uri: state.api.streamUri(item.id),
+      headers: state.api.mediaHeaders,
+    );
+    if (context.mounted) showSnack(context, '${item.title} — downloaded');
+  } on ApiException catch (e) {
+    if (context.mounted) showSnack(context, e.friendly);
+  } on Exception {
+    if (context.mounted) showSnack(context, 'Download failed. Try again.');
+  }
+}
+
+void showSnack(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 3)));
+}

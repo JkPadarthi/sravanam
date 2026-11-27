@@ -1,0 +1,302 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../config.dart';
+import '../scope.dart';
+import '../strings.dart';
+import '../theme.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final TextEditingController _server = TextEditingController(
+    text: AppScope.read(context).baseUrl,
+  );
+  bool _savedServer = false;
+
+  @override
+  void dispose() {
+    _server.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final p = Pal.of(context);
+    final s = context.s;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(s('settings'), style: T.display(17, color: p.ink, wght: 640)),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
+        children: [
+          // ---------------------------------------------------------- account
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: p.line),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle),
+                  alignment: Alignment.center,
+                  child: Text(
+                    state.user?.initial ?? '?',
+                    style: T.display(20, color: p.accentInk, wght: 650),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        state.user?.name ?? '',
+                        style: T.display(16, color: p.ink, wght: 620),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        state.user?.email ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: T.body(12.5, color: p.ink3),
+                      ),
+                    ],
+                  ),
+                ),
+                if (state.user?.isAdmin == true)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: p.accentSoft,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      'admin',
+                      style: T.body(10.5, color: p.accentText, wght: 620),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 24),
+          _Label(s('appearance')),
+          SegmentedButton<ThemeMode>(
+            showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(
+              backgroundColor: p.surface,
+              foregroundColor: p.ink2,
+              selectedBackgroundColor: p.accentSoft,
+              selectedForegroundColor: p.accentText,
+              side: BorderSide(color: p.line),
+              textStyle: T.body(13, wght: 540),
+            ),
+            segments: [
+              ButtonSegment(value: ThemeMode.dark, label: Text(s('dark'))),
+              ButtonSegment(value: ThemeMode.light, label: Text(s('light'))),
+              ButtonSegment(value: ThemeMode.system, label: Text(s('system'))),
+            ],
+            selected: {state.themeMode},
+            onSelectionChanged: (values) => state.setThemeMode(values.first),
+          ),
+
+          const SizedBox(height: 22),
+          _Label(s('language')),
+          SegmentedButton<Lang>(
+            showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(
+              backgroundColor: p.surface,
+              foregroundColor: p.ink2,
+              selectedBackgroundColor: p.accentSoft,
+              selectedForegroundColor: p.accentText,
+              side: BorderSide(color: p.line),
+              textStyle: T.body(13, wght: 540),
+            ),
+            segments: [
+              ButtonSegment(value: Lang.en, label: Text(s('english'))),
+              ButtonSegment(value: Lang.te, label: Text(s('telugu'))),
+            ],
+            selected: {state.lang},
+            onSelectionChanged: (values) => state.setLang(values.first),
+          ),
+
+          const SizedBox(height: 24),
+          _Label(s('server')),
+          TextField(
+            controller: _server,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: InputDecoration(
+              hintText: s('serverHint'),
+              helperText: _savedServer ? s('saved') : null,
+              suffixIcon: IconButton(
+                tooltip: s('save'),
+                icon: const Icon(Icons.check, size: 20),
+                onPressed: () async {
+                  await state.setBaseUrl(_server.text);
+                  if (!mounted) return;
+                  setState(() {
+                    _server.text = state.baseUrl;
+                    _savedServer = true;
+                  });
+                },
+              ),
+            ),
+            onSubmitted: (value) async {
+              await state.setBaseUrl(value);
+              if (!mounted) return;
+              setState(() {
+                _server.text = state.baseUrl;
+                _savedServer = true;
+              });
+            },
+          ),
+
+          const SizedBox(height: 24),
+          _Label(s('storage')),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: p.line),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.sd_storage_outlined, size: 19, color: p.ink3),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    '${state.downloads.count} · ${_size(state.downloads.bytes)}',
+                    style: T.body(13.5, color: p.ink),
+                  ),
+                ),
+                TextButton(
+                  onPressed: state.downloads.count == 0
+                      ? null
+                      : () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: Text(s('clearDownloads')),
+                              content: Text(s('clearDownloadsBody')),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(context).pop(false),
+                                  child: Text(s('cancel')),
+                                ),
+                                FilledButton(
+                                  onPressed: () => Navigator.of(context).pop(true),
+                                  child: Text(s('remove')),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (ok == true) await state.downloads.clear();
+                        },
+                  child: Text(s('clearDownloads')),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 26),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: Text(s('signOut')),
+                  content: Text(s('signOutBody')),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: Text(s('cancel')),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      child: Text(s('signOut')),
+                    ),
+                  ],
+                ),
+              );
+              if (ok != true) return;
+              await state.signOut();
+              if (!context.mounted) return;
+              Navigator.of(context).maybePop();
+            },
+            icon: const Icon(Icons.logout, size: 18),
+            label: Text(s('signOut')),
+          ),
+
+          const SizedBox(height: 26),
+          _Label(s('about')),
+          Text(
+            '${s('version')} ${Config.version}',
+            style: T.body(13, color: p.ink2),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            s('freeNote'),
+            style: T.body(12, color: p.ink3, height: 1.5),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            s('deleteAccountNote'),
+            style: T.body(12, color: p.ink3, height: 1.5),
+          ),
+          const SizedBox(height: 18),
+          Center(
+            child: Text(
+              '${Config.brandMark}  ${Config.appName}',
+              style: T.display(13, color: p.ink3, wght: 600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _size(int bytes) {
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MB';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+  }
+}
+
+class _Label extends StatelessWidget {
+  const _Label(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        text.toUpperCase(),
+        style: T.body(
+          11.5,
+          color: Pal.of(context).ink3,
+          wght: 620,
+          spacing: 1.3,
+        ),
+      ),
+    );
+  }
+}

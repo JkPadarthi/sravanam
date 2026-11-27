@@ -1,0 +1,233 @@
+/// Wire models. Field names mirror `/openapi.json` exactly — the API is the
+/// contract, and it is generated from Pydantic schemas, so no hand-mapping.
+library;
+
+double? _d(Object? v) => v == null ? null : (v as num).toDouble();
+double _dd(Object? v) => _d(v) ?? 0;
+
+int? _i(Object? v) => v == null ? null : (v as num).toInt();
+int _ii(Object? v) => _i(v) ?? 0;
+
+class User {
+  const User({
+    required this.id,
+    required this.name,
+    required this.email,
+    required this.isAdmin,
+  });
+
+  final int id;
+  final String name;
+  final String email;
+  final bool isAdmin;
+
+  String get initial {
+    final n = name.trim();
+    if (n.isEmpty) return email.isEmpty ? '?' : email[0].toUpperCase();
+    return n[0].toUpperCase();
+  }
+
+  factory User.fromJson(Map<String, dynamic> j) => User(
+    id: _ii(j['id']),
+    name: (j['name'] as String?) ?? '',
+    email: (j['email'] as String?) ?? '',
+    isAdmin: (j['is_admin'] as bool?) ?? false,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'email': email,
+    'is_admin': isAdmin,
+  };
+}
+
+class Series {
+  const Series({
+    required this.id,
+    required this.title,
+    required this.speaker,
+    required this.category,
+    required this.description,
+    required this.itemCount,
+    required this.durationS,
+    required this.coverUrl,
+  });
+
+  final int id;
+  final String title;
+  final String speaker;
+  final String category;
+  final String? description;
+  final int itemCount;
+  final double durationS;
+
+  /// Relative (`/catalog/series/1/cover?v=…`) because the API and the client
+  /// can live on different hosts. Resolve with [coverUri].
+  final String? coverUrl;
+
+  Uri? coverUri(String baseUrl) {
+    final raw = coverUrl;
+    if (raw == null || raw.isEmpty) return null;
+    final u = Uri.tryParse(raw);
+    if (u == null) return null;
+    if (u.hasScheme) return u;
+    return Uri.parse('$baseUrl${raw.startsWith('/') ? '' : '/'}$raw');
+  }
+
+  factory Series.fromJson(Map<String, dynamic> j) => Series(
+    id: _ii(j['id']),
+    title: (j['title'] as String?) ?? '',
+    speaker: (j['speaker'] as String?) ?? '',
+    category: (j['category'] as String?) ?? '',
+    description: j['description'] as String?,
+    itemCount: _ii(j['item_count']),
+    durationS: _dd(j['duration_s']),
+    coverUrl: j['cover_url'] as String?,
+  );
+}
+
+class Item {
+  const Item({
+    required this.id,
+    required this.seriesId,
+    required this.title,
+    required this.indexNo,
+    required this.durationS,
+    required this.sizeBytes,
+  });
+
+  final int id;
+  final int seriesId;
+  final String title;
+  final int indexNo;
+  final double durationS;
+  final int sizeBytes;
+
+  factory Item.fromJson(Map<String, dynamic> j) => Item(
+    id: _ii(j['id']),
+    seriesId: _ii(j['series_id']),
+    title: (j['title'] as String?) ?? '',
+    indexNo: _ii(j['index_no']),
+    durationS: _dd(j['duration_s']),
+    sizeBytes: _ii(j['size_bytes']),
+  );
+}
+
+class SeriesDetail {
+  const SeriesDetail({required this.series, required this.items});
+
+  final Series series;
+  final List<Item> items;
+
+  factory SeriesDetail.fromJson(Map<String, dynamic> j) => SeriesDetail(
+    series: Series.fromJson(j['series'] as Map<String, dynamic>),
+    items: ((j['items'] as List<dynamic>?) ?? const [])
+        .map((e) => Item.fromJson(e as Map<String, dynamic>))
+        .toList(),
+  );
+}
+
+/// A resume position, already joined with the item and its series title by
+/// `GET /progress`, so "Continue listening" needs exactly one request.
+class Resume {
+  const Resume({
+    required this.itemId,
+    required this.positionS,
+    required this.updatedAt,
+    required this.item,
+    required this.seriesTitle,
+  });
+
+  final int itemId;
+  final double positionS;
+  final DateTime updatedAt;
+  final Item item;
+  final String seriesTitle;
+
+  double get fraction {
+    if (item.durationS <= 0) return 0;
+    return (positionS / item.durationS).clamp(0.0, 1.0);
+  }
+
+  factory Resume.fromJson(Map<String, dynamic> j) => Resume(
+    itemId: _ii(j['item_id']),
+    positionS: _dd(j['position_s']),
+    updatedAt:
+        DateTime.tryParse((j['updated_at'] as String?) ?? '')?.toLocal() ??
+        DateTime.now(),
+    item: Item.fromJson(j['item'] as Map<String, dynamic>),
+    seriesTitle: (j['series_title'] as String?) ?? '',
+  );
+}
+
+class MyRequest {
+  const MyRequest({
+    required this.id,
+    required this.title,
+    required this.notes,
+    required this.status,
+    required this.resolvedItemId,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String title;
+  final String notes;
+  final String status;
+  final int? resolvedItemId;
+  final DateTime createdAt;
+
+  factory MyRequest.fromJson(Map<String, dynamic> j) => MyRequest(
+    id: _ii(j['id']),
+    title: (j['title'] as String?) ?? '',
+    notes: (j['notes'] as String?) ?? '',
+    status: (j['status'] as String?) ?? 'open',
+    resolvedItemId: _i(j['resolved_item_id']),
+    createdAt:
+        DateTime.tryParse((j['created_at'] as String?) ?? '')?.toLocal() ??
+        DateTime.now(),
+  );
+}
+
+/// Something already downloaded, kept in preferences so the download list
+/// survives a restart without a database.
+class OfflineItem {
+  const OfflineItem({
+    required this.itemId,
+    required this.seriesId,
+    required this.title,
+    required this.seriesTitle,
+    required this.path,
+    required this.bytes,
+    required this.at,
+  });
+
+  final int itemId;
+  final int seriesId;
+  final String title;
+  final String seriesTitle;
+  final String path;
+  final int bytes;
+  final DateTime at;
+
+  factory OfflineItem.fromJson(Map<String, dynamic> j) => OfflineItem(
+    itemId: _ii(j['item_id']),
+    seriesId: _ii(j['series_id']),
+    title: (j['title'] as String?) ?? '',
+    seriesTitle: (j['series_title'] as String?) ?? '',
+    path: (j['path'] as String?) ?? '',
+    bytes: _ii(j['bytes']),
+    at: DateTime.tryParse((j['at'] as String?) ?? '') ?? DateTime.now(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'item_id': itemId,
+    'series_id': seriesId,
+    'title': title,
+    'series_title': seriesTitle,
+    'path': path,
+    'bytes': bytes,
+    'at': at.toIso8601String(),
+  };
+}

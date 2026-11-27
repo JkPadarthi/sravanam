@@ -1,0 +1,129 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sravanam/models.dart';
+
+/// Payloads below are copied verbatim from the running server
+/// (`GET /catalog/series`, `/catalog/series/1`, `/progress`, `/requests/mine`).
+/// If the API changes shape, this test is the first thing that should fail.
+void main() {
+  test('Series parses the list payload and resolves a relative cover', () {
+    final series = Series.fromJson({
+      'id': 1,
+      'title': 'Adi Parvam',
+      'speaker': 'Chaganti Koteswara Rao',
+      'category': 'Mahabharatam_Chaganti',
+      'description': null,
+      'sort_order': 0,
+      'item_count': 49,
+      'duration_s': 149659.74204081632,
+      'cover_url': '/catalog/series/1/cover?v=1795798660',
+    });
+
+    expect(series.id, 1);
+    expect(series.title, 'Adi Parvam');
+    expect(series.itemCount, 49);
+    expect(series.durationS, closeTo(149659.74, 0.01));
+    expect(
+      series.coverUri('http://100.111.215.112:8110').toString(),
+      'http://100.111.215.112:8110/catalog/series/1/cover?v=1795798660',
+    );
+  });
+
+  test('Series tolerates a missing cover and an absolute cover url', () {
+    final noCover = Series.fromJson({'id': 2, 'title': 'X', 'cover_url': null});
+    expect(noCover.coverUri('http://host'), isNull);
+
+    final absolute = Series.fromJson({
+      'id': 3,
+      'title': 'Y',
+      'cover_url': 'https://cdn.example/cover.png',
+    });
+    expect(absolute.coverUri('http://host').toString(), 'https://cdn.example/cover.png');
+  });
+
+  test('SeriesDetail parses items', () {
+    final detail = SeriesDetail.fromJson({
+      'series': {'id': 1, 'title': 'Adi Parvam', 'item_count': 49},
+      'items': [
+        {
+          'id': 1,
+          'series_id': 1,
+          'title': 'Adi Parvam — 1',
+          'index_no': 1,
+          'duration_s': 3250.285714285714,
+          'size_bytes': 27491894,
+        },
+      ],
+    });
+
+    expect(detail.series.title, 'Adi Parvam');
+    expect(detail.items, hasLength(1));
+    expect(detail.items.first.durationS, closeTo(3250.28, 0.01));
+  });
+
+  test('Resume parses the joined progress payload and computes a fraction', () {
+    final resume = Resume.fromJson({
+      'item_id': 1,
+      'position_s': 123.5,
+      'updated_at': '2026-11-27T19:05:21.461717Z',
+      'item': {
+        'id': 1,
+        'series_id': 1,
+        'title': 'Adi Parvam — 1',
+        'index_no': 1,
+        'duration_s': 3250.285714285714,
+        'size_bytes': 27491894,
+      },
+      'series_title': 'Adi Parvam',
+    });
+
+    expect(resume.itemId, 1);
+    expect(resume.seriesTitle, 'Adi Parvam');
+    expect(resume.fraction, closeTo(0.038, 0.001));
+    expect(resume.updatedAt.isUtc, isFalse);
+  });
+
+  test('MyRequest parses a request row, including a null resolver', () {
+    final request = MyRequest.fromJson({
+      'id': 2,
+      'title': 'Smoke test request',
+      'notes': '',
+      'status': 'open',
+      'resolved_item_id': null,
+      'created_at': '2026-11-27T19:05:21.731679Z',
+    });
+
+    expect(request.id, 2);
+    expect(request.status, 'open');
+    expect(request.resolvedItemId, isNull);
+  });
+
+  test('User parses and derives an initial', () {
+    final user = User.fromJson({
+      'id': 4,
+      'name': 'Hermes Smoke',
+      'email': 'hermes@example.com',
+      'is_admin': false,
+      'created_at': '2026-11-27T19:05:16.569117Z',
+    });
+
+    expect(user.initial, 'H');
+    expect(user.isAdmin, isFalse);
+  });
+
+  test('OfflineItem round trips through prefs json', () {
+    final saved = OfflineItem(
+      itemId: 9,
+      seriesId: 1,
+      title: 'Adi Parvam — 9',
+      seriesTitle: 'Adi Parvam',
+      path: '/data/downloads/9.mp3',
+      bytes: 27491894,
+      at: DateTime.utc(2026, 11, 27, 19),
+    );
+
+    final back = OfflineItem.fromJson(saved.toJson());
+    expect(back.itemId, 9);
+    expect(back.path, '/data/downloads/9.mp3');
+    expect(back.bytes, 27491894);
+  });
+}
