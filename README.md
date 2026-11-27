@@ -6,7 +6,11 @@ responsive web client, deployed with Docker Compose.
 No paywall, no ads, no tracking. Discourses are linked back to their public sources, and listeners
 can request any discourse they want added.
 
-![Sravanam library](docs/screenshots/library.jpg)
+![Sravanam home](docs/screenshots/home.jpg)
+
+| Series page | Phone |
+|---|---|
+| ![Series page](docs/screenshots/series.jpg) | ![Phone: home and full-screen player](docs/screenshots/mobile.jpg) |
 
 ## What it does
 
@@ -27,7 +31,7 @@ can request any discourse they want added.
 | Database | PostgreSQL 16, schema managed by **Alembic** migrations |
 | Auth | JWT bearer tokens, **Argon2** password hashing, role-gated admin router |
 | Media | Read-only bind mount (`/media`), streamed by the API |
-| Client | Vanilla JS + CSS, served by the same FastAPI app |
+| Client | Vanilla JS + CSS (no build step), baked into the API image and served by FastAPI |
 | Runtime | Docker Compose on a Raspberry Pi 4 (ARM64) |
 
 ## Data model
@@ -43,19 +47,26 @@ across devices.
 
 ## API
 
+Routes are served at the root (there is no `/api` prefix). Interactive docs: `/docs`.
+
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/auth/register` · `/api/auth/login` | account creation, JWT issue |
-| `GET` | `/api/auth/me` | current user |
-| `GET` | `/api/catalog/series` · `/series/{id}` · `/items/{id}` | browse the catalogue |
-| `GET` | `/api/media/{item_id}/stream` · `/download` | audio delivery |
-| `GET` | `/api/progress` | list resume positions |
-| `PUT` | `/api/progress/{item_id}` | set resume position |
-| `POST` | `/api/requests` · `GET /mine` | listener requests |
-| `GET` | `/api/admin/summary` | ingest + catalogue health |
-| `GET`/`PATCH` | `/api/admin/requests` · `/requests/{id}` | admin triage |
-| `POST` | `/api/admin/ingest` | re-scan the media archive |
+| `POST` | `/auth/register` · `/auth/login` | account creation, JWT issue |
+| `GET` | `/auth/me` | current user |
+| `GET` | `/catalog/series` · `/catalog/series/{id}` · `/catalog/items/{id}` | browse the catalogue |
+| `GET` | `/media/{item_id}/url` | short-lived signed stream/download links (for `<audio>`) |
+| `GET` | `/media/{item_id}/stream` · `/media/{item_id}/download` | audio delivery — `Authorization: Bearer` header **or** a signed link |
+| `GET` | `/progress` | resume positions, most recent first, item embedded |
+| `PUT` · `DELETE` | `/progress/{item_id}` | set / forget a resume position |
+| `POST` | `/requests` · `GET /requests/mine` | listener requests |
+| `GET` | `/admin/summary` | catalogue health |
+| `GET` · `PATCH` | `/admin/requests` · `/admin/requests/{id}` | admin triage (status + `resolved_item_id`) |
+| `POST` | `/admin/ingest` | re-scan the media archive, returns counts |
 | `GET` | `/health` | liveness |
+
+The JWT never goes in a URL: browsers fetch a per-item signature from `/media/{id}/url`
+(HMAC over item, user and expiry; 6 h by default, `MEDIA_URL_TTL_MINUTES`). Native clients
+send the bearer header directly.
 
 ## Services (docker compose)
 
@@ -67,10 +78,11 @@ across devices.
 ## Quickstart
 
 ```bash
-cp .env.example .env        # set DB_PASSWORD and JWT_SECRET
+cp .env.example .env        # set DB_PASSWORD and JWT_SECRET (the API refuses to start without a real secret)
 docker compose up -d --build
 docker compose exec api alembic upgrade head
-docker compose exec api python -m app.ingest   # scan /media into the catalogue
+docker compose exec api python -m app.ingest --dry-run   # preview: rolled back, nothing persisted
+docker compose exec api python -m app.ingest             # scan /media into the catalogue
 curl -s localhost:8110/health
 ```
 

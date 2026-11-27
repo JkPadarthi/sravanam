@@ -1,8 +1,8 @@
 # Sravanam — Design Doc
 
-**Status:** Draft v0.1 — for review (no code yet)
-**Owner:** Jaswanth Krishna Padarthi
-**Host:** `abhi` (Debian 12, aarch64, 4 cores, 7.6 GB RAM, 67 GB free) — project home `~/sravanam`
+**Status:** Draft v0.1 — original pre-build design. Backend and web client now exist (see `README.md`);
+later decisions are recorded in `docs/ARCHITECTURE.md`.
+**Host:** a Raspberry Pi 4 homelab server (ARM64)
 **Working name:** *Sravanam* (శ్రవణం — "the act of attentive listening")
 
 ---
@@ -31,7 +31,7 @@ app-store-review risk from the project.
 | Free-source transparency | Users who want the originals get the **YouTube links** we used. Open about it. |
 | Signature feature | **Request a book/discourse** → lands in a queue → admin adds → appears in-app. |
 | Billing route | **Razorpay autopay** (UPI AutoPay / card e-mandate), not store IAP initially. |
-| Hosting | Homelab (`abhi`) first; migrate to CDN when traffic grows. |
+| Hosting | Homelab first; migrate to CDN when traffic grows. |
 
 **Why this is the right model (recorded reasoning):**
 - Selling third-party copyrighted sermons = real legal/commercial exposure. A *service*
@@ -77,7 +77,7 @@ during commute / chores / sleep. Wants uninterrupted, ad-free, offline-capable p
         └───────────────────────┘
 ```
 
-**Delivery path today:** app → Tailscale/NPM (bharat) → `abhi:8110` API and media.
+**Delivery path today:** app → reverse proxy → homelab `:8110` API and media.
 **Delivery path later:** media moves behind a CDN (Cloudflare R2/Bunny) with signed
 URLs; API stays on homelab or migrates to a small VPS.
 
@@ -188,7 +188,7 @@ POST /admin/ingest/notify
 
 ## 8. Content pipeline (how the catalogue fills)
 
-Reuses the proven `telugu-pravachanam-audio` workflow — this is a solved road:
+Reuses an existing, proven download-and-verify workflow — this is a solved road:
 
 1. **Acquire:** yt-dlp from the official channel/playlist → bestaudio → MP3.
 2. **Verify:** per-file duration vs source playlist (±3 s gate); count ≠ integrity.
@@ -234,24 +234,23 @@ This is the emotional centre of the product: it makes the library feel *theirs*.
 
 | Stage | Setup |
 |---|---|
-| **Today (homelab)** | nginx media container on `abhi`; API on `abhi:8110`; reachable over Tailscale; public entry via NPM on `bharat` (subdomain → tailnet host). |
+| **Today (homelab)** | nginx media container and API (`:8110`) on the homelab server; public entry via a reverse proxy (subdomain → homelab). |
 | **Growth** | Media → object storage + CDN (signed URLs). API → small VPS or stays home. |
 | **Decision trigger** | Move when egress bandwidth or latency degrades the listening experience, or when >N concurrent listeners. Record N when we learn it. |
 
 ---
 
-## 12. Deployment on abhi
+## 12. Deployment on the homelab
 
-- **Compose project:** `~/sravanam/compose.yml` (project convention: Compose only,
+- **Compose project:** `compose.yml` (project convention: Compose only,
   never `docker run`).
 - **Services:** `api` (FastAPI), `db` (Postgres 16), `media` (nginx), `worker`
   (scheduler) — 4 containers, all ARM-native images.
-- **Ports (free on abhi):** API `8110`, Postgres `5433` (localhost only), media `8111`.
-  Taken already: 22, 53, 4000, 5900, 7848, 8080, 8081, 9030, 9115, 9848, 20241.
+- **Ports:** API `8110`, Postgres `5433` (localhost only), media `8111`.
 - **Secrets:** `.env` next to compose, never committed. Razorpay keys, JWT secret,
-  webhook secret, DB password → generated locally, stored per house convention.
+  webhook secret, DB password → generated locally, never committed.
 - **Backups:** nightly `pg_dump` → rotated; media tree is re-derivable from sources.
-- **Observability:** optional scrape endpoint for existing Prometheus on `bharat`.
+- **Observability:** optional Prometheus scrape endpoint.
 
 ---
 
@@ -283,14 +282,14 @@ This is the emotional centre of the product: it makes the library feel *theirs*.
 3. Playlists, favourites, sleep timer, playback speed.
 4. HLS + CDN migration.
 5. Store IAP alongside Razorpay if policy/practice demands it.
-6. Transcripts/search inside audio (the Daily Dharma corpus work overlaps here).
+6. Transcripts/search inside audio.
 
 ---
 
 ## 15. Open questions (need decisions before/during build)
 
 1. **Public hostname** for API + media — which subdomain, and does it route through
-   NPM on `bharat` → tailnet `abhi`, or `tailscale serve` directly on abhi?
+   the existing reverse proxy, or a tunnel directly to the homelab server?
 2. **Auth method for v1** — email/password (cheap now) vs phone-OTP (expected in India
    but costs per SMS). Chosen: email/password first.
 3. **Catalogue source of truth** — is the DB authoritative, or does it mirror a
@@ -313,8 +312,8 @@ This is the emotional centre of the product: it makes the library feel *theirs*.
 | Play/Apple policy on external payments | Medium | It's a service/sustainer tier, not digital-content gating; revisit if rejected. |
 | Homelab bandwidth/latency | Medium | Signed URLs + CDN migration path pre-designed. |
 | ₹10/mo economics | Medium | Model net-of-fees early; it may be a goodwill tier, not a revenue engine — accept that. |
-| Tailscale-only reachability | Medium | Public entry via NPM/reverse proxy; no reliance on users installing Tailscale. |
-| Single-point host (abhi, SD card) | Medium | Nightly DB dumps off-host; media re-derivable; consider SSD. |
+| Private-network-only reachability | Medium | Public entry via a reverse proxy; no reliance on users installing a VPN. |
+| Single-point host (one Pi, SD card) | Medium | Nightly DB dumps off-host; media re-derivable; consider SSD. |
 | Password/OAuth secrets leakage | High | Secrets in `.env`, never logged; Argon2; signature-verified webhooks. |
 
 ---
@@ -322,7 +321,7 @@ This is the emotional centre of the product: it makes the library feel *theirs*.
 ## 17. Immediate next steps
 
 1. **Review this doc** — approve or change the model, the port map, the v1 fence.
-2. Scaffold `~/sravanam` on abhi: `compose.yml`, `api/`, `media/`, `.env.example`,
+2. Scaffold the project: `compose.yml`, `api/`, `media/`, `.env.example`,
    `README.md`, `docs/`.
 3. Stand up Postgres + FastAPI skeleton with `/health` and migrations.
 4. Ingest the existing 12 GB pravachanam tree into the catalogue tables.
