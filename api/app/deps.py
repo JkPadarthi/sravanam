@@ -1,11 +1,10 @@
-import jwt
-from fastapi import Depends, HTTPException, Query, status
+from fastapi import Depends, HTTPException, Path, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app import models
 from app.db import get_db
-from app.security import decode_token
+from app.security import decode_token, verify_media
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -33,15 +32,25 @@ def get_current_user(
 
 
 def get_user_media(
+    item_id: int = Path(),
     cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
-    token: str | None = Query(default=None),
+    uid: int | None = Query(default=None),
+    exp: int | None = Query(default=None),
+    sig: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> models.User:
-    """Accept the JWT either in the Authorization header OR the ?token= query
-    param (needed so the browser <audio> element can stream with auth; it cannot
-    set a header). Internal/tailnet endpoint, so query-param auth is acceptable."""
-    bearer = cred.credentials if cred and cred.scheme.lower() == "bearer" else token
-    return _user_from_token(bearer, db)
+    """Native clients send `Authorization: Bearer <jwt>`. Browsers' <audio> cannot,
+    so they use a short-lived per-item signature from GET /media/{id}/url instead."""
+    if cred and cred.scheme.lower() == "bearer":
+        return _user_from_token(cred.credentials, db)
+    if uid is None or exp is None or not sig:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing token")
+    if not verify_media(item_id, uid, exp, sig):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Media link expired")
+    user = db.get(models.User, uid)
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found")
+    return user
 
 
 def get_current_admin(

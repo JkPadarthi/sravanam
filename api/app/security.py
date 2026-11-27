@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import time
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -30,3 +33,24 @@ def create_access_token(user_id: int) -> str:
 
 def decode_token(token: str) -> dict:
     return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+
+
+# ---- signed media URLs -------------------------------------------------------
+# The browser <audio> element cannot send an Authorization header, so instead of
+# putting the long-lived JWT in the URL we hand out a short-lived signature that is
+# only valid for one item and one user.
+
+def _media_mac(item_id: int, user_id: int, exp: int) -> str:
+    msg = f"media:{item_id}:{user_id}:{exp}".encode()
+    return hmac.new(settings.jwt_secret.encode(), msg, hashlib.sha256).hexdigest()
+
+
+def sign_media(item_id: int, user_id: int) -> dict:
+    exp = int(time.time()) + settings.media_url_ttl_minutes * 60
+    return {"uid": user_id, "exp": exp, "sig": _media_mac(item_id, user_id, exp)}
+
+
+def verify_media(item_id: int, user_id: int, exp: int, sig: str) -> bool:
+    if exp < time.time():
+        return False
+    return hmac.compare_digest(_media_mac(item_id, user_id, exp), sig)

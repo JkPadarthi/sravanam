@@ -5,6 +5,10 @@ Run inside the api container:
 
 Layout:  /media/<Category>/<Series>/<episode>.mp3
          e.g. /media/Sampoorna_Ramayanam/Sundara_Kanda/Sundara_7.mp3
+
+The whole scan runs in one transaction: --dry-run rolls it back, so nothing is
+persisted. Items whose file has disappeared are reported as `missing` but not
+deleted, because progress/download/request rows reference them.
 """
 import argparse
 import sys
@@ -12,9 +16,9 @@ from pathlib import Path
 
 from mutagen.mp3 import MP3
 
+from app import models
 from app.config import settings
 from app.db import SessionLocal
-from app import models
 
 SPEAKER = "Chaganti Koteswara Rao"
 SKIP_DIRS = {"kanda_clips", "_mono", "waste"}
@@ -32,6 +36,10 @@ for _map in (PARVA_ORDER, KANDA_ORDER):
         ORDER_MAP[_name] = _i
 
 
+class IngestError(RuntimeError):
+    pass
+
+
 def _human(name: str) -> str:
     return name.replace("_", " ").strip()
 
@@ -42,26 +50,26 @@ def _item_index(stem: str) -> int:
     return int(tail) if tail.isdigit() else 0
 
 
-def ensure_speaker(db, name: str) -> models.Speaker:
+def _ensure_speaker(db, name: str) -> models.Speaker:
     sp = db.query(models.Speaker).filter(models.Speaker.name == name).first()
     if sp is None:
         sp = models.Speaker(name=name)
         db.add(sp)
-        db.commit()
-        db.refresh(sp)
+        db.flush()
     return sp
 
 
-def ingest(dry_run: bool) -> int:
+def ingest(dry_run: bool) -> dict:
     root = Path(settings.media_root)
     if not root.is_dir():
-        print(f"ERROR: media_root {root} not found", file=sys.stderr)
-        return 1
+        raise IngestError(f"media_root {root} not found")
 
-    created = updated = watched = 0
+    stats = {"created": 0, "updated": 0, "watched": 0, "series_created": 0,
+             "missing": 0, "dry_run": dry_run}
+    seen: set[str] = set()
     db = SessionLocal()
     try:
-        speaker = ensure_speaker(db, SPEAKER)
+        speaker = _ensure_speaker(db, SPEAKER)
 
         for top in sorted(d for d in root.iterdir() if d.is_dir()):
             if top.name in SKIP_DIRS:
@@ -69,13 +77,14 @@ def ingest(dry_run: bool) -> int:
             category = top.name
 
             for series_dir in sorted(d for d in top.iterdir() if d.is_dir()):
+                if series_dir.name in SKIP_DIRS:
+                    continue
                 mp3s = sorted(series_dir.glob("*.mp3"))
                 if not mp3s:
                     continue
 
-                token = _human(series_dir.name).split()[0]
-                sort_order = ORDER_MAP.get(token, 999)
                 title = _human(series_dir.name)
+                sort_order = ORDER_MAP.get(title.split()[0], 999)
 
                 series = (
                     db.query(models.Series)
@@ -83,69 +92,67 @@ def ingest(dry_run: bool) -> int:
                     .first()
                 )
                 if series is None:
-                    series = models.Series(
-                        title=title,
-                        category=category,
-                        speaker_id=speaker.id,
-                        sort_order=sort_order,
-                    )
+                    series = models.Series(title=title, category=category,
+                                           speaker_id=speaker.id, sort_order=sort_order)
                     db.add(series)
-                    db.commit()
-                    db.refresh(series)
+                    db.flush()
+                    stats["series_created"] += 1
                 else:
-                    if series.speaker_id != speaker.id:
-                        series.speaker_id = speaker.id
-                    if series.sort_order != sort_order:
-                        series.sort_order = sort_order
+                    series.speaker_id = speaker.id
+                    series.sort_order = sort_order
 
                 for f in mp3s:
                     idx = _item_index(f.stem)
                     rel = str(f.relative_to(root))
+                    seen.add(rel)
                     try:
                         duration = MP3(str(f)).info.length
                     except Exception:
                         duration = 0.0
                     size = f.stat().st_size
-                    ep_title = f"{title} — {idx}" if idx else f.stem
+                    ep_title = f"{title} — {idx}" if idx else _human(f.stem)
 
-                    existing = (
-                        db.query(models.Item)
-                        .filter(models.Item.file_path == rel)
-                        .first()
-                    )
+                    existing = db.query(models.Item).filter(models.Item.file_path == rel).first()
                     if existing:
                         existing.series_id = series.id
                         existing.title = ep_title
                         existing.index_no = idx
                         existing.duration_s = duration
                         existing.size_bytes = size
-                        updated += 1
+                        stats["updated"] += 1
                     else:
-                        db.add(models.Item(
-                            series_id=series.id,
-                            title=ep_title,
-                            index_no=idx,
-                            duration_s=duration,
-                            size_bytes=size,
-                            file_path=rel,
-                            published_at=None,
-                        ))
-                        created += 1
-                    watched += 1
+                        db.add(models.Item(series_id=series.id, title=ep_title, index_no=idx,
+                                           duration_s=duration, size_bytes=size, file_path=rel))
+                        stats["created"] += 1
+                    stats["watched"] += 1
 
-                db.commit()
+        stats["missing"] = sum(
+            1 for (fp,) in db.query(models.Item.file_path) if fp not in seen
+        )
 
+        if dry_run:
+            db.rollback()
+        else:
+            db.commit()
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
-
-    print(f"ingest: {created} created, {updated} updated, {watched} files watched")
-    if dry_run:
-        print("(--dry-run: nothing was persisted)")
-    return 0
+    return stats
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
-    sys.exit(ingest(args.dry_run))
+    try:
+        s = ingest(args.dry_run)
+    except IngestError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+    print(f"ingest: {s['created']} created, {s['updated']} updated, "
+          f"{s['watched']} files watched, {s['series_created']} new series, "
+          f"{s['missing']} catalogue items missing on disk")
+    if args.dry_run:
+        print("(--dry-run: rolled back, nothing was persisted)")

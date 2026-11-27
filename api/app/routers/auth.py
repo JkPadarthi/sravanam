@@ -14,8 +14,11 @@ def register(body: schemas.RegisterIn, db: Session = Depends(get_db)):
     existing = db.query(models.User).filter(models.User.email == body.email.lower()).first()
     if existing:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email already registered")
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Name is required")
     user = models.User(
-        name=body.name,
+        name=name,
         email=body.email.lower(),
         password_hash=hash_password(body.password),
     )

@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: sravanam
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       POSTGRES_DB: sravanam
     volumes:
       - db_data:/var/lib/postgresql/data
@@ -18,21 +18,25 @@ services:
     networks: [sravanam]
 
   api:
-    build: ./api
+    build:
+      context: .
+      dockerfile: api/Dockerfile
     restart: unless-stopped
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8110 --reload
     environment:
-      DATABASE_URL: postgresql+psycopg://sravanam:${DB_PASSWORD}@db:5432/sravanam
-      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgresql+psycopg://sravanam:${DB_PASSWORD:?set DB_PASSWORD in .env}@db:5432/sravanam
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-10080}
       MEDIA_ROOT: /media
     volumes:
-      - /home/Bunny/pravachanam:/media:ro
-      - ./api:/app
-      - ./web:/app/web
+      - ${MEDIA_DIR:?set MEDIA_DIR in .env}:/media:ro
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8110/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     ports:
       - "8110:8110"
     networks: [sravanam]

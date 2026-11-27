@@ -14,11 +14,12 @@ def create(
     user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if not body.title.strip():
+    title = body.title.strip()
+    if not title:
         raise HTTPException(400, "Title is required")
     req = models.Request(
         user_id=user.id,
-        title=body.title.strip(),
+        title=title,
         notes=(body.notes or "").strip(),
         status="open",
     )
@@ -33,10 +34,9 @@ def mine(
     user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    rows = (
+    return (
         db.query(models.Request)
         .filter(models.Request.user_id == user.id)
         .order_by(models.Request.created_at.desc())
         .all()
     )
-    return rows

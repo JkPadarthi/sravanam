@@ -1,6 +1,9 @@
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+RequestStatus = Literal["open", "accepted", "added", "declined"]
 
 
 class UserOut(BaseModel):
@@ -13,14 +16,15 @@ class UserOut(BaseModel):
 
 
 class RegisterIn(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=120)
     email: EmailStr
-    password: str
+    password: str = Field(min_length=8, max_length=256)
 
 
 class LoginIn(BaseModel):
     email: EmailStr
-    password: str
+    # No minimum here: accounts created before the length rule must still sign in.
+    password: str = Field(max_length=256)
 
 
 class AuthResponse(BaseModel):
@@ -36,6 +40,7 @@ class SeriesOut(BaseModel):
     description: str | None = None
     sort_order: int
     item_count: int
+    duration_s: float = 0.0
 
 
 class SeriesDetail(BaseModel):
@@ -54,21 +59,25 @@ class ItemOut(BaseModel):
 
 
 class ProgressIn(BaseModel):
-    position_s: float
+    position_s: float = Field(ge=0)
 
 
 class ProgressOut(BaseModel):
     item_id: int
     position_s: float
+    updated_at: datetime
+    item: ItemOut
+    series_title: str
 
 
 class RequestIn(BaseModel):
-    title: str
-    notes: str | None = None
+    title: str = Field(min_length=1, max_length=300)
+    notes: str | None = Field(default=None, max_length=4000)
 
 
 class RequestStatusIn(BaseModel):
-    status: str
+    status: RequestStatus
+    resolved_item_id: int | None = None
 
 
 class RequestOut(BaseModel):
@@ -77,6 +86,7 @@ class RequestOut(BaseModel):
     title: str
     notes: str
     status: str
+    resolved_item_id: int | None = None
     created_at: datetime
 
 
