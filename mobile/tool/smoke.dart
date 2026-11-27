@@ -20,11 +20,17 @@ void check(String label, bool ok, [String extra = '']) {
 }
 
 Future<void> main(List<String> args) async {
-  final base = Config.normaliseBase(
-    Platform.environment['BASE'] ?? Config.fallbackBaseUrl,
-  );
-  final api = Api(baseUrl: base);
-  stdout.writeln('server: $base');
+  // The app has exactly one host; BASE exists only so the same script can be
+  // pointed at a staging box while a change is being checked.
+  final base = (Platform.environment['BASE'] ?? Config.apiBase)
+      .replaceFirst(RegExp(r'/+$'), '');
+  final api = Api();
+  stdout.writeln('server: $base  (app pins ${Config.apiBase})');
+
+  if (base != Config.apiBase) {
+    stdout.writeln('NOTE: overriding the pinned host for this run only.');
+    api.baseUrlOverride = base;
+  }
 
   // --------------------------------------------------------------- catalogue
   final series = await api.series();
@@ -81,6 +87,18 @@ Future<void> main(List<String> args) async {
     'Range request (seek)',
     range.statusCode == 206 && range.bodyBytes.length == 1000,
     '${range.statusCode} / ${range.bodyBytes.length} bytes',
+  );
+
+  // The offline download path uses /download, not /stream: it is the audited
+  // endpoint, so this check also proves that route still works.
+  final download = await http.get(
+    api.downloadUri(item.id),
+    headers: api.mediaHeaders,
+  );
+  check(
+    'Download endpoint (offline path)',
+    download.statusCode == 200 && download.bodyBytes.length > 1000000,
+    '${download.statusCode} / ${download.bodyBytes.length} bytes',
   );
 
   // --------------------------------------------------------------- progress

@@ -62,43 +62,10 @@ class _LoginScreenState extends State<LoginScreen> {
     if (_error == null && !state.signedIn) setState(() => _error = s('signInFailed'));
   }
 
-  Future<void> _editServer() async {
-    final state = AppScope.read(context);
-    final controller = TextEditingController(text: state.baseUrl);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.s('server')),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.url,
-          decoration: InputDecoration(hintText: context.s('serverHint')),
-          onSubmitted: (v) => Navigator.of(context).pop(v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.s('cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: Text(context.s('save')),
-          ),
-        ],
-      ),
-    );
-    if (result != null) {
-      await state.setBaseUrl(result);
-      if (mounted) setState(() {});
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = Pal.of(context);
     final s = context.s;
-    final state = AppScope.of(context);
 
     return Scaffold(
       body: DecoratedBox(
@@ -290,15 +257,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         style: T.body(11.5, color: p.ink3, height: 1.5),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     Center(
-                      child: TextButton.icon(
-                        onPressed: _editServer,
-                        icon: Icon(Icons.dns_outlined, size: 16, color: p.ink3),
-                        label: Text(
-                          state.baseUrl.replaceFirst(RegExp(r'^https?://'), ''),
-                          style: T.body(12, color: p.ink3),
-                        ),
+                      child: Text(
+                        Config.apiBase.replaceFirst(RegExp(r'^https?://'), ''),
+                        style: T.body(11, color: p.ink3),
                       ),
                     ),
                   ],

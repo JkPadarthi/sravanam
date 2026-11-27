@@ -44,9 +44,14 @@ class ApiException implements Exception {
 ///
 /// Routers are mounted at the root (`/catalog/series`, not `/api/catalog/...`).
 class Api {
-  Api({String? baseUrl}) : baseUrl = Config.normaliseBase(baseUrl ?? '');
+  Api();
 
-  String baseUrl;
+  /// Always the single production host; there is nothing to configure.
+  /// [baseUrlOverride] exists only for `tool/smoke.dart` and tests.
+  String get baseUrl => baseUrlOverride ?? Config.apiBase;
+
+  String? baseUrlOverride;
+
   String? token;
 
   final http.Client _client = http.Client();
@@ -72,6 +77,10 @@ class Api {
   };
 
   Uri streamUri(int itemId) => _uri('/media/$itemId/stream');
+
+  /// Used for offline downloads: this is the audited endpoint, so the server
+  /// records who took a copy of what (DESIGN §9 — light protection, real audit).
+  Uri downloadUri(int itemId) => _uri('/media/$itemId/download');
 
   Future<dynamic> _send(
     String method,

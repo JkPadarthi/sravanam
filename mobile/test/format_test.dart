@@ -3,27 +3,15 @@ import 'package:sravanam/config.dart';
 import 'package:sravanam/strings.dart';
 
 void main() {
-  group('Config.normaliseBase', () {
-    test('strips trailing slashes', () {
-      expect(
-        Config.normaliseBase('http://100.111.215.112:8110/'),
-        'http://100.111.215.112:8110',
-      );
-      expect(
-        Config.normaliseBase('  https://sravanam.example.com//  '),
-        'https://sravanam.example.com',
-      );
+  group('Config', () {
+    test('pins the single production host over HTTPS', () {
+      expect(Config.apiBase, 'https://sravanam.98487840.xyz');
+      expect(Config.apiBase.startsWith('https://'), isTrue);
+      expect(Config.apiBase.endsWith('/'), isFalse);
     });
 
-    test('defaults to https when the scheme is missing', () {
-      expect(
-        Config.normaliseBase('sravanam.example.com'),
-        'https://sravanam.example.com',
-      );
-    });
-
-    test('falls back when empty', () {
-      expect(Config.normaliseBase('   '), Config.fallbackBaseUrl);
+    test('app version matches the release it ships as', () {
+      expect(Config.version, '1.0.1');
     });
   });
 

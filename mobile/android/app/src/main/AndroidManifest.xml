@@ -9,16 +9,15 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
     <!--
-      usesCleartextTraffic: the server is a home/tailnet address today
-      (http://100.111.215.112:8110) and there is no public HTTPS hostname yet.
-      This is the one and only reason HTTP is allowed — flip it to false the day
-      the app points at an https:// host and custom HTTP addresses stop working.
+      Cleartext stays off: the app talks to exactly one https:// host.
+      If a future build ever needs a local address, add it as a debug-only
+      network-security exception — never as a global flag.
     -->
     <application
         android:label="Sravanam"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="false"
         android:enableOnBackInvokedCallback="true">
         <activity
             android:name=".MainActivity"

@@ -19,8 +19,8 @@ enum Phase { booting, signedOut, signedIn }
 /// Deliberately a single `ChangeNotifier` rather than a dependency-injection
 /// graph — one app, one user, one queue. Screens rebuild from [AppScope].
 class AppState extends ChangeNotifier {
-  AppState({String? baseUrl}) {
-    api = Api(baseUrl: baseUrl);
+  AppState() {
+    api = Api();
     playback = PlaybackService(
       api: api,
       downloads: downloads,
@@ -33,7 +33,6 @@ class AppState extends ChangeNotifier {
 
   static const String _kToken = 'auth.token';
   static const String _kUser = 'auth.user';
-  static const String _kBase = 'pref.baseUrl';
   static const String _kTheme = 'pref.theme';
   static const String _kLang = 'pref.lang';
 
@@ -45,7 +44,8 @@ class AppState extends ChangeNotifier {
 
   Phase phase = Phase.booting;
   User? user;
-  String baseUrl = Config.fallbackBaseUrl;
+  /// The single production host. Not settable: the app talks to one server.
+  String get baseUrl => Config.apiBase;
   ThemeMode themeMode = ThemeMode.dark;
   Lang lang = Lang.en;
 
@@ -80,8 +80,6 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _prefs = prefs;
 
-    baseUrl = Config.normaliseBase(prefs.getString(_kBase) ?? Config.fallbackBaseUrl);
-    api.baseUrl = baseUrl;
     themeMode = _themeFrom(prefs.getString(_kTheme));
     lang = prefs.getString(_kLang) == 'te' ? Lang.te : Lang.en;
 
@@ -342,16 +340,6 @@ class AppState extends ChangeNotifier {
     lang = value;
     notifyListeners();
     await _prefs?.setString(_kLang, value == Lang.te ? 'te' : 'en');
-  }
-
-  Future<void> setBaseUrl(String raw) async {
-    final next = Config.normaliseBase(raw);
-    baseUrl = next;
-    api.baseUrl = next;
-    _details.clear();
-    notifyListeners();
-    await _prefs?.setString(_kBase, next);
-    if (signedIn) await loadLibrary();
   }
 
   static ThemeMode _themeFrom(String? raw) {

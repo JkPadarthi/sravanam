@@ -83,7 +83,7 @@ Future<void> downloadItem(BuildContext context, {required Series series, require
     await state.downloads.download(
       item: item,
       series: series,
-      uri: state.api.streamUri(item.id),
+      uri: state.api.downloadUri(item.id),
       headers: state.api.mediaHeaders,
     );
     if (context.mounted) showSnack(context, '${item.title} — downloaded');

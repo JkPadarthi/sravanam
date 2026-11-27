@@ -11,15 +11,15 @@ system's Noto Sans Telugu).
 
 | Screen | Behaviour |
 |---|---|
-| Sign in / Create account | Email + password against `POST /auth/login` / `/auth/register`. Server address is editable on this screen and in Settings. |
+| Sign in / Create account | Email + password against `POST /auth/login` / `/auth/register`. The host is fixed in `config.dart` and shown read-only at the bottom of the form. |
 | Home | Time-of-day-free greeting, **Continue listening** rail from `GET /progress`, full series grid. Pull to refresh. |
 | Library | Client-side search over the 26 series; tap through to a series. |
 | Series | Cover, speaker, totals, one episode list with per-episode resume position and download state. |
 | Player | Streams with `Range` requests, seek, ±30 s, previous/next, 0.75×–2× speed, sleep timer (10–60 min or end of episode), download toggle. |
 | Mini player | Persists above the tab bar across all tabs; lock-screen and notification controls via `just_audio_background`. |
-| Downloads | Episodes stored in app-private storage, playable with the network off. Indexed in preferences, verified against the filesystem on launch. |
+| Downloads | Episodes fetched from the audited `GET /media/{id}/download`, stored in app-private storage, playable with the network off. Indexed in preferences, verified against the filesystem on launch. |
 | Requests | `POST /requests` plus the user's own list with status chips. |
-| Settings | Appearance (dark / light / system), language (English / తెలుగు), server address, download storage + clear, sign out, about. |
+| Settings | Appearance (dark / light / system), language (English / తెలుగు), download storage + clear, sign out, about. |
 
 Deliberately **not** in v1: admin screens (the API has them; the web client is the
 operator's tool), Razorpay sustainer flow (no billing endpoints exist in the API yet),
@@ -69,9 +69,8 @@ Notes baked into the build:
 - Release builds are signed with the **debug key** for sideloading. Play App Signing
   holds the real key later; create `android/key.properties` + a keystore at that point
   and never lose it.
-- `usesCleartextTraffic="true"` exists for exactly one reason: the server is a
-  tailnet/LAN address (`http://100.111.215.112:8110`) and there is no public HTTPS
-  hostname. Flip it off the day the app points at `https://`.
+- Cleartext is **off**. The app talks to exactly one `https://` host; there is no
+  server picker and no fallback address in the UI, by design.
 - Flutter 3.50 deprecated `package:flutter/material.dart`; this app imports
   `package:material_ui/material_ui.dart` (the library itself, now a package).
 
@@ -91,12 +90,38 @@ dart run tool/smoke.dart
 `tool/smoke.dart` is the test that matters before a release: it proves the exact
 payload shapes the app parses, and that seeking works (a 206 on a `Range` request).
 
-## Known constraints
+## The one host
 
-- **The API has no public hostname.** `sravanam.98487840.xyz` answers 404 and
-  `sravanam.12129090.xyz` serves the proxy's default page, so the app defaults to the
-  tailnet address. A phone needs Tailscale (or the server needs a published hostname)
-  before this is shareable with anyone else.
+`https://sravanam.98487840.xyz` — Cloudflare in front, the Pi behind the tunnel. Every
+request goes there: catalogue, covers, audio, downloads, progress, requests.
+
+Measured through the public host on 2026-11-28:
+
+| Check | Result |
+|---|---|
+| `/health`, `/catalog/series`, cover | 200 |
+| `/media/1/stream` with bearer | 200, 27.5 MB in 7.5 s (≈3.7 MB/s) |
+| `Range: bytes=500000-500999` | **206** — seeking works through Cloudflare |
+| Largest item (173.5 MB, `Srimad Bhagavatam — 14`) | 200, **181,955,973 bytes — complete**, no cap |
+| Library | 372 items, 16.42 GB, max 173.5 MB, mean 57 min |
+
+Cloudflare does **not** cache audio here: the API sends `Cache-Control: private,
+max-age=86400`, which is why `cf-cache-status` reads `DYNAMIC`. Every byte comes from the
+Pi, which is what the Option-A capacity maths assumed.
+
+## Downloads, specifically
+
+- Per **episode**, never per series — a listener picks.
+- Fetched from `/media/{id}/download` (the audited endpoint, so `downloads` gets a row;
+  `/stream` does not), with the bearer header, over the same public host.
+- Written to app-private storage as `<itemId>.mp3`; a `.part` file is renamed only after
+  the last byte lands, so a half-download can never look playable.
+- Indexed in `shared_preferences` and re-verified against the filesystem on launch.
+- Cleared per episode, all at once, or by uninstalling the app.
+- Offline playback uses the local file for that episode; the rest of the series still
+  streams normally.
+
+## Known constraints
 - **The token is stored in `shared_preferences`** — app-private, but not encrypted at
   rest. `flutter_secure_storage` is the upgrade if that matters; it does not today,
   because the token only grants access to freely available audio.

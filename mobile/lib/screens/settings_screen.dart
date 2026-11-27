@@ -13,17 +13,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late final TextEditingController _server = TextEditingController(
-    text: AppScope.read(context).baseUrl,
-  );
-  bool _savedServer = false;
-
-  @override
-  void dispose() {
-    _server.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -131,38 +120,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
             selected: {state.lang},
             onSelectionChanged: (values) => state.setLang(values.first),
-          ),
-
-          const SizedBox(height: 24),
-          _Label(s('server')),
-          TextField(
-            controller: _server,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            decoration: InputDecoration(
-              hintText: s('serverHint'),
-              helperText: _savedServer ? s('saved') : null,
-              suffixIcon: IconButton(
-                tooltip: s('save'),
-                icon: const Icon(Icons.check, size: 20),
-                onPressed: () async {
-                  await state.setBaseUrl(_server.text);
-                  if (!mounted) return;
-                  setState(() {
-                    _server.text = state.baseUrl;
-                    _savedServer = true;
-                  });
-                },
-              ),
-            ),
-            onSubmitted: (value) async {
-              await state.setBaseUrl(value);
-              if (!mounted) return;
-              setState(() {
-                _server.text = state.baseUrl;
-                _savedServer = true;
-              });
-            },
           ),
 
           const SizedBox(height: 24),
