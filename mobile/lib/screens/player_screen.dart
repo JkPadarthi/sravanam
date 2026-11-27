@@ -483,7 +483,7 @@ class _Chips extends StatelessWidget {
     final sleepLabel = switch (sleepMode) {
       SleepMode.off => s('sleep'),
       SleepMode.endOfEpisode => s('sleepEndOfEpisode'),
-      SleepMode.timed => clock(playback.sleepRemaining?.inSeconds.toDouble() ?? 0),
+      SleepMode.timed => '${playback.sleepTotal?.inMinutes ?? 0} ${s('minutes')}',
     };
 
     final downloaded = state.downloads.isDownloaded(itemId);

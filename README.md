@@ -46,6 +46,7 @@ it everywhere, including phone lock-screen artwork.
 | Auth | JWT bearer tokens, **Argon2** password hashing, role-gated admin router |
 | Media | Read-only bind mount (`/media`), streamed by the API |
 | Client | Vanilla JS + CSS (no build step), baked into the API image and served by FastAPI |
+| App | Flutter (Android shipped, iOS buildable) — see [`mobile/`](mobile/README.md) |
 | Runtime | Docker Compose on a Raspberry Pi 4 (ARM64) |
 
 ## Data model
@@ -102,10 +103,26 @@ curl -s localhost:8110/health
 
 Then open <http://localhost:8110/>.
 
+## Mobile app
+
+`mobile/` is a Flutter client (Android first). Same server, same accounts, same resume positions —
+listen on the phone, continue on the web. It streams with the bearer header instead of signed
+links, so nothing time-limited leaks into a URL, and it keeps episodes offline in app-private
+storage.
+
+```bash
+./mobile/build-apk.sh                        # release APK (builds on jengas)
+cd mobile && flutter test                    # models, formatting, layout
+```
+
+Design notes, screen inventory and known constraints: [`mobile/README.md`](mobile/README.md).
+
 ## Status
 
-Backend and web client are running in production on the home lab. Planned, **not yet implemented**:
-a Flutter client for iOS/Android, a Razorpay *sustainer* subscription (the schema has the columns;
-no router exists yet — the app is fully usable without paying), and CDN delivery for media.
+Backend and web client are running in production on the home lab, and the Android client is built
+and installable. Still **not implemented**: public app distribution (the server has no public
+hostname yet), a Razorpay *sustainer* subscription (the schema has the columns; no router exists
+yet — the app is fully usable without paying), `DELETE /auth/me` (required before a Play release),
+and CDN delivery for media.
 
 `DESIGN.md` holds the product and architecture decisions.

@@ -226,16 +226,6 @@ String clock(double seconds) {
   return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
 }
 
-/// "just now", "3 h ago", "2 days ago".
-String ago(DateTime at, S s) {
-  final diff = DateTime.now().difference(at);
-  if (diff.inMinutes < 2) return s('saved');
-  if (diff.inHours < 1) return '${diff.inMinutes} min';
-  if (diff.inDays < 1) return '${diff.inHours} h';
-  if (diff.inDays < 30) return '${diff.inDays} d';
-  return '${(diff.inDays / 30).floor()} mo';
-}
-
 /// One place to get strings from, so screens read `s('home')`.
 extension StringsX on BuildContext {
   S get s => _SravanamStrings.of(this);

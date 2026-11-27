@@ -43,7 +43,7 @@ class PlaybackService extends ChangeNotifier {
 
   Timer? _saveTimer;
   Timer? _sleepTimer;
-  Timer? _sleepTick;
+  Duration? _sleepTotal;
   Duration? _sleepRemaining;
   SleepMode _sleepMode = SleepMode.off;
 
@@ -231,30 +231,29 @@ class PlaybackService extends ChangeNotifier {
 
   // ------------------------------------------------------------ sleep timer
 
+  /// Fires once, after [duration]. Deliberately no per-second tick: a countdown
+  /// would notify the app root every second for an hour of listening.
   void sleepAfter(Duration duration) {
     _cancelTimers();
     _sleepMode = SleepMode.timed;
+    _sleepTotal = duration;
     _sleepRemaining = duration;
-    _sleepTick = Timer.periodic(const Duration(seconds: 1), (_) {
-      final left = _sleepRemaining;
-      if (left == null) return;
-      final next = left - const Duration(seconds: 1);
-      if (next <= Duration.zero) {
-        _sleepRemaining = Duration.zero;
-        unawaited(player.pause());
-        _clearSleep();
-        return;
-      }
-      _sleepRemaining = next;
+    _sleepTimer = Timer(duration, () {
+      unawaited(player.pause());
+      _clearSleep();
       _notify();
     });
     _notify();
   }
 
+  /// How long the running timer was set for (`null` in the other modes).
+  Duration? get sleepTotal => _sleepTotal;
+
   void sleepAtEndOfEpisode() {
     _cancelTimers();
     _sleepMode = SleepMode.endOfEpisode;
     _sleepRemaining = null;
+    _sleepTotal = null;
     _notify();
   }
 
@@ -267,13 +266,12 @@ class PlaybackService extends ChangeNotifier {
     _cancelTimers();
     _sleepMode = SleepMode.off;
     _sleepRemaining = null;
+    _sleepTotal = null;
   }
 
   void _cancelTimers() {
     _sleepTimer?.cancel();
     _sleepTimer = null;
-    _sleepTick?.cancel();
-    _sleepTick = null;
   }
 
   // ------------------------------------------------------------------ saving
