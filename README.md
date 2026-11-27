@@ -105,24 +105,29 @@ Then open <http://localhost:8110/>.
 
 ## Mobile app
 
-`mobile/` is a Flutter client (Android first). Same server, same accounts, same resume positions —
-listen on the phone, continue on the web. It streams with the bearer header instead of signed
-links, so nothing time-limited leaks into a URL, and it keeps episodes offline in app-private
-storage.
+Live at **<https://sravanam.98487840.xyz>** — Cloudflare in front, the Pi behind the tunnel. The
+web client is served from the same host, so a shared link and the app read the same library.
+
+`mobile/` is a Flutter client (Android first, iOS buildable). Same accounts, same resume
+positions — listen on the phone, continue on the web. It streams with the bearer header instead
+of signed links, so nothing time-limited leaks into a URL, and it keeps episodes offline in
+app-private storage. The host is pinned in `mobile/lib/config.dart`: no server picker, and
+cleartext HTTP is disabled, because there is exactly one place the app talks to.
 
 ```bash
 ./mobile/build-apk.sh                        # release APK (builds on jengas)
 cd mobile && flutter test                    # models, formatting, layout
+cd mobile && dart run tool/smoke.dart        # live contract check against the public host
 ```
 
-Design notes, screen inventory and known constraints: [`mobile/README.md`](mobile/README.md).
+Design notes, the measured numbers, and how downloads work:
+[`mobile/README.md`](mobile/README.md).
 
 ## Status
 
-Backend and web client are running in production on the home lab, and the Android client is built
-and installable. Still **not implemented**: public app distribution (the server has no public
-hostname yet), a Razorpay *sustainer* subscription (the schema has the columns; no router exists
-yet — the app is fully usable without paying), `DELETE /auth/me` (required before a Play release),
-and CDN delivery for media.
+Backend, web client and Android app are all in production. Still **not implemented**: Play Store
+distribution (needs a closed track with 12 testers for 14 days, a privacy-policy URL, and
+`DELETE /auth/me`), a Razorpay *sustainer* subscription (the schema has the columns; no router
+exists yet — the app is fully usable without paying), and CDN/object-storage delivery for media.
 
 `DESIGN.md` holds the product and architecture decisions.
