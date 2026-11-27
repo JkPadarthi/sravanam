@@ -13,7 +13,7 @@ system's Noto Sans Telugu).
 |---|---|
 | Sign in / Create account | Email + password against `POST /auth/login` / `/auth/register`. The host is fixed in `config.dart` and shown read-only at the bottom of the form. |
 | Home | Time-of-day-free greeting, **Continue listening** rail from `GET /progress`, full series grid. Pull to refresh. |
-| Library | Client-side search over the 26 series; tap through to a series. |
+| Library | Chips filter (All / In progress / per category), free-text search, and four sort orders: A to Z, Most episodes, Longest, Recently played. Rows carry each series' resume position as a bar + percentage. The chosen order is remembered. |
 | Series | Cover, speaker, totals, one episode list with per-episode resume position and download state. |
 | Player | Streams with `Range` requests, seek, ±30 s, previous/next, 0.75×–2× speed, sleep timer (10–60 min or end of episode), download toggle. |
 | Mini player | Persists above the tab bar across all tabs; lock-screen and notification controls via `just_audio_background`. |

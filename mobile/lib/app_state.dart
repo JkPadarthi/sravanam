@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'config.dart';
 import 'downloads.dart';
+import 'library_view.dart';
 import 'models.dart';
 import 'player.dart';
 import 'strings.dart';
@@ -35,6 +36,7 @@ class AppState extends ChangeNotifier {
   static const String _kUser = 'auth.user';
   static const String _kTheme = 'pref.theme';
   static const String _kLang = 'pref.lang';
+  static const String _kLibSort = 'pref.libsort';
 
   late final Api api;
   final DownloadStore downloads = DownloadStore();
@@ -48,6 +50,9 @@ class AppState extends ChangeNotifier {
   String get baseUrl => Config.apiBase;
   ThemeMode themeMode = ThemeMode.dark;
   Lang lang = Lang.en;
+
+  /// Library ordering, remembered across launches.
+  LibrarySort librarySort = LibrarySort.az;
 
   List<Series> series = const [];
   List<Resume> resume = const [];
@@ -82,6 +87,7 @@ class AppState extends ChangeNotifier {
 
     themeMode = _themeFrom(prefs.getString(_kTheme));
     lang = prefs.getString(_kLang) == 'te' ? Lang.te : Lang.en;
+    librarySort = _sortFrom(prefs.getString(_kLibSort));
 
     await downloads.load();
 
@@ -217,19 +223,6 @@ class AppState extends ChangeNotifier {
     return detail;
   }
 
-  List<Series> search(String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return series;
-    return series
-        .where(
-          (s) =>
-              s.title.toLowerCase().contains(q) ||
-              s.speaker.toLowerCase().contains(q) ||
-              s.category.toLowerCase().contains(q),
-        )
-        .toList();
-  }
-
   Series? seriesOf(int id) {
     for (final s in series) {
       if (s.id == id) return s;
@@ -340,6 +333,19 @@ class AppState extends ChangeNotifier {
     lang = value;
     notifyListeners();
     await _prefs?.setString(_kLang, value == Lang.te ? 'te' : 'en');
+  }
+
+  Future<void> setLibrarySort(LibrarySort value) async {
+    librarySort = value;
+    notifyListeners();
+    await _prefs?.setString(_kLibSort, value.name);
+  }
+
+  static LibrarySort _sortFrom(String? raw) {
+    for (final s in LibrarySort.values) {
+      if (s.name == raw) return s;
+    }
+    return LibrarySort.az;
   }
 
   static ThemeMode _themeFrom(String? raw) {
