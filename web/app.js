@@ -20,7 +20,7 @@ function fmtDur(s) {
   s = Math.round(s || 0);
   if (!s) return "";
   const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
-  return h ? `${h}h ${m}m` : `${Math.max(1, m)}m`;
+  return h ? `${h}${t("h")} ${m}${t("m")}` : `${Math.max(1, m)}${t("m")}`;
 }
 function fmtClock(s) {
   s = Math.max(0, Math.floor(s || 0));
@@ -40,21 +40,149 @@ function toast(msg, kind = "") {
   setTimeout(() => el.remove(), 3200);
 }
 
-/* deterministic generated covers */
+/* ---- Telugu names for the catalogue (shown only when every word is known) ---- */
+const TE = {
+  bala: "బాల", ayodhya: "అయోధ్య", aranya: "అరణ్య", kishkindha: "కిష్కింధ", sundara: "సుందర", yuddha: "యుద్ధ",
+  uttara: "ఉత్తర", kanda: "కాండ",
+  adi: "ఆది", sabha: "సభా", virata: "విరాట", udyoga: "ఉద్యోగ", bheeshma: "భీష్మ", bhishma: "భీష్మ", drona: "ద్రోణ",
+  karna: "కర్ణ", salya: "శల్య", shalya: "శల్య", sauptika: "సౌప్తిక", stree: "స్త్రీ", stri: "స్త్రీ", shanti: "శాంతి",
+  santi: "శాంతి", anushasana: "అనుశాసనిక", aswamedha: "అశ్వమేధ", ashwamedha: "అశ్వమేధ", ashramavasa: "ఆశ్రమవాస",
+  mausala: "మౌసల", mahaprasthanika: "మహాప్రస్థానిక", svargarohana: "స్వర్గారోహణ", swargarohana: "స్వర్గారోహణ",
+  parvam: "పర్వం", parva: "పర్వం",
+  mahabharatam: "మహాభారతం", mahabharata: "మహాభారతం", ramayanam: "రామాయణం", ramayana: "రామాయణం",
+  sampoorna: "సంపూర్ణ", srimad: "శ్రీమద్", bhagavatam: "భాగవతం", bhagavad: "భగవద్", gita: "గీత",
+  shiva: "శివ", puranam: "పురాణం", chaganti: "చాగంటి", koteswara: "కోటేశ్వర", rao: "రావు", sri: "శ్రీ",
+};
+function teName(s) {
+  const words = human(s).split(/\s+/).filter(Boolean);
+  if (!words.length) return "";
+  const out = words.map((w) => TE[w.toLowerCase()]);
+  return out.every(Boolean) ? out.join(" ") : "";
+}
+
+const STATUS = { open: "Waiting", accepted: "Accepted", added: "Added", declined: "Declined" };
+const statusPill = (s) => `<span class="pill-status ${esc(s)}">${esc(STATUS[s] || s)}</span>`;
+
+/* square cover art, generated per series */
 const PALETTE = [
-  ["#9a4517", "#2a1108"], ["#8a2433", "#25090f"], ["#33548a", "#0e1626"], ["#2f7464", "#0b201c"],
-  ["#7c5717", "#1f1406"], ["#653279", "#1a0d21"], ["#4b6c2c", "#121c0c"], ["#a0521f", "#3a1208"],
+  ["#c2511c", "#6b1f0a"], ["#8c2246", "#3d0b1e"], ["#24588a", "#0e2742"], ["#2f6f52", "#123424"],
+  ["#6c3f9c", "#2b1546"], ["#b07a12", "#5a3a04"], ["#1d6d78", "#0a3137"], ["#9b2f2f", "#3e0f10"],
 ];
 function hash(s) { let h = 2166136261; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
-function initials(title) {
-  const w = human(title).split(/\s+/).filter((x) => /^[\p{L}]/u.test(x));
-  return (w.slice(0, 2).map((x) => [...x][0]).join("") || "॰").toUpperCase();
+/* style hook for the blurred cover backdrop (.art) behind hero blocks */
+function artVars(series) {
+  if (series.cover_url) return `--art:url('${esc(series.cover_url)}')`;
+  const [c1, c2] = PALETTE[hash(series.title + (series.category || "")) % PALETTE.length];
+  return `--c1:${c1};--c2:${c2}`;
 }
 function cover(series, cls = "") {
-  const [c1, c2] = PALETTE[hash(series.title + series.category) % PALETTE.length];
+  // Real artwork when the series folder has a cover image; generated art otherwise.
+  if (series.cover_url) {
+    return `<span class="cover has-img ${cls}" aria-hidden="true"><img src="${esc(series.cover_url)}" alt="" loading="lazy" decoding="async" /></span>`;
+  }
+  const title = human(series.title);
+  const te = teName(series.title);
+  const [c1, c2] = PALETTE[hash(series.title + (series.category || "")) % PALETTE.length];
+  const by = series.speaker ? (teName(series.speaker) || series.speaker) : "";
   return `<span class="cover ${cls}" style="--c1:${c1};--c2:${c2}" aria-hidden="true">
-    <span class="cover-glyph">${esc(initials(series.title))}</span>
-    <span class="cover-cat">${esc(human(series.category))}</span></span>`;
+    ${series.category ? `<span class="cv-cat">${esc(human(series.category))}</span>` : ""}
+    <span class="cv-te">${esc(te || title)}</span>${te ? `<span class="cv-en">${esc(title)}</span>` : ""}
+    ${by ? `<span class="cv-by">${esc(by)}</span>` : ""}</span>`;
+}
+
+/* ============================================================ language (Settings → Language) */
+let LANG = store.get("lang", "en") === "te" ? "te" : "en";
+const STR = {
+  en: {
+    home: "Home", library: "Library", requests: "Requests", admin: "Admin", settings: "Settings", search: "Search",
+    continue: "Continue listening", resume: "Resume", recent: "Recently played", seeAll: "See all", more: "More pravachanam",
+    left: "{d} left", episodes: "{n} episodes", episode: "{n} episode", namaskaram: "Namaskaram",
+    pickSeries: "Pick a series below — Sravanam remembers where you stop.",
+    emptyLib: "The library is empty", emptyLibSub: "Nothing has been added yet.",
+    all: "All", inProgress: "In progress", searchLib: "Search series or speaker", seriesCount: "{n} series",
+    finishedOf: "{a} of {b} finished", noMatch: "No matches", noMatchSub: "Try another word — or <a href=\"#/requests\">request it</a>.",
+    by: "By {s}", length: "Length", episodesLbl: "Episodes", finished: "Finished", play: "Play",
+    playEp: "Play episode {n}", resumeEp: "Resume episode {n}", episodesHead: "Episodes", heard: "Finished",
+    back: "Library", loading: "Loading…", notFound: "Series not found", backLib: "Back to the library",
+    reqLede: "Can't find a discourse? Ask for it and we'll try to add it.", reqFormH: "Request a discourse",
+    reqFormP: "Name the book or series — add the speaker or a link if you have one.", reqTitleLbl: "Title",
+    reqNotes: "Notes", optional: "optional", reqPh: "e.g. Srimad Bhagavatam — Dasama Skandham",
+    reqNotesPh: "Speaker, a YouTube playlist, anything that helps", send: "Send request", yourReqs: "Your requests",
+    noReqs: "No requests yet", noReqsSub: "Your requests and their status will show here.", listen: "Listen",
+    thanks: "Thanks — your request is in the queue.", sendFail: "Could not send — try again.",
+    st_open: "Waiting", st_accepted: "Accepted", st_added: "Added", st_declined: "Declined",
+    language: "Language", languageHint: "Series, episode and speaker names, and the app's labels.",
+    theme: "Theme", dark: "Dark", light: "Light", account: "Account", signOut: "Sign out",
+    sleep: "Sleep", upNext: "Up next: {t}", seriesDone: "You've finished this series. 🙏", h: "h", m: "m",
+  },
+  te: {
+    home: "హోమ్", library: "గ్రంథాలయం", requests: "అభ్యర్థనలు", admin: "నిర్వహణ", settings: "సెట్టింగ్‌లు", search: "వెతకండి",
+    continue: "వినడం కొనసాగించండి", resume: "కొనసాగించండి", recent: "ఇటీవల విన్నవి", seeAll: "అన్నీ చూడండి", more: "మరిన్ని ప్రవచనాలు",
+    left: "ఇంకా {d}", episodes: "{n} భాగాలు", episode: "{n} భాగం", namaskaram: "నమస్కారం",
+    pickSeries: "ఏదైనా ప్రవచనం ఎంచుకోండి — మీరు ఎక్కడ ఆపారో శ్రవణం గుర్తుంచుకుంటుంది.",
+    emptyLib: "గ్రంథాలయం ఖాళీగా ఉంది", emptyLibSub: "ఇంకా ఏమీ చేర్చలేదు.",
+    all: "అన్నీ", inProgress: "వింటున్నవి", searchLib: "ప్రవచనం లేదా ప్రవచనకర్త పేరు", seriesCount: "{n} ప్రవచనాలు",
+    finishedOf: "{b}లో {a} పూర్తయ్యాయి", noMatch: "ఏమీ దొరకలేదు", noMatchSub: "వేరే పదంతో వెతకండి — లేదా <a href=\"#/requests\">అభ్యర్థించండి</a>.",
+    by: "{s}", length: "నిడివి", episodesLbl: "భాగాలు", finished: "పూర్తయినవి", play: "వినండి",
+    playEp: "{n}వ భాగం వినండి", resumeEp: "{n}వ భాగం కొనసాగించండి", episodesHead: "భాగాలు", heard: "పూర్తయింది",
+    back: "గ్రంథాలయం", loading: "లోడ్ అవుతోంది…", notFound: "ప్రవచనం దొరకలేదు", backLib: "గ్రంథాలయానికి వెళ్ళండి",
+    reqLede: "మీకు కావలసిన ప్రవచనం లేదా? అడగండి — చేర్చడానికి ప్రయత్నిస్తాం.", reqFormH: "ప్రవచనాన్ని అభ్యర్థించండి",
+    reqFormP: "గ్రంథం లేదా ప్రవచనం పేరు రాయండి — ప్రవచనకర్త పేరు లేదా లింక్ ఉంటే జోడించండి.", reqTitleLbl: "పేరు",
+    reqNotes: "వివరాలు", optional: "ఐచ్ఛికం", reqPh: "ఉదా. శ్రీమద్భాగవతం — దశమ స్కంధం",
+    reqNotesPh: "ప్రవచనకర్త, యూట్యూబ్ ప్లేలిస్ట్, ఏదైనా సమాచారం", send: "పంపండి", yourReqs: "మీ అభ్యర్థనలు",
+    noReqs: "ఇంకా అభ్యర్థనలు లేవు", noReqsSub: "మీ అభ్యర్థనలు, వాటి స్థితి ఇక్కడ కనిపిస్తాయి.", listen: "వినండి",
+    thanks: "ధన్యవాదాలు — మీ అభ్యర్థన అందింది.", sendFail: "పంపలేకపోయాం — మళ్ళీ ప్రయత్నించండి.",
+    st_open: "పరిశీలనలో", st_accepted: "అంగీకరించాం", st_added: "చేర్చాం", st_declined: "కుదరలేదు",
+    language: "భాష", languageHint: "ప్రవచనాలు, భాగాలు, ప్రవచనకర్తల పేర్లు, యాప్‌లోని పదాలు.",
+    theme: "థీమ్", dark: "డార్క్", light: "లైట్", account: "ఖాతా", signOut: "సైన్ అవుట్",
+    sleep: "నిద్ర", upNext: "తరువాత: {t}", seriesDone: "ఈ ప్రవచనం పూర్తయింది. 🙏", h: "గం", m: "ని",
+  },
+};
+const t = (k, vars = {}) => String(STR[LANG][k] ?? STR.en[k] ?? k).replace(/\{(\w+)\}/g, (_, v) => vars[v] ?? "");
+
+/* Telugu names as written on the covers: joined, classical (సుందరకాండ, ఆదిపర్వము) */
+const NAMES_TE = {
+  "bala kanda": "బాలకాండ", "ayodhya kanda": "అయోధ్యకాండ", "aranya kanda": "అరణ్యకాండ",
+  "kishkindha kanda": "కిష్కింధాకాండ", "sundara kanda": "సుందరకాండ", "yuddha kanda": "యుద్ధకాండ", "uttara kanda": "ఉత్తరకాండ",
+  "bhagavad gita": "భగవద్గీత", "srimad bhagavatam": "శ్రీమద్భాగవతం",
+  "mahabharatam chaganti": "మహాభారతం", "sampoorna ramayanam": "సంపూర్ణ రామాయణం",
+  "chaganti koteswara rao": "చాగంటి కోటేశ్వర రావు",
+};
+function teFull(name) {
+  const k = human(name).toLowerCase();
+  if (NAMES_TE[k]) return NAMES_TE[k];
+  const parva = k.match(/^(\w+) parv(?:am|a)$/);
+  if (parva && TE[parva[1]]) return TE[parva[1]] + "పర్వము";
+  return teName(name);
+}
+const L = {
+  series: (s) => (LANG === "te" && teFull(s.title)) || s.title,
+  cat: (c) => (LANG === "te" && teFull(c)) || human(c),
+  speaker: (n) => (n ? (LANG === "te" && teFull(n)) || n : ""),
+  item(it) {
+    if (LANG !== "te") return it.title;
+    const s = state.seriesById.get(it.series_id) || (P.series && P.series.id === it.series_id ? P.series : null);
+    return s && it.index_no && teFull(s.title) ? `${teFull(s.title)} — ${it.index_no}` : it.title;
+  },
+};
+
+function applyLang() {
+  document.documentElement.lang = LANG;
+  $$("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  $$("[data-i18n-ph]").forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
+  if (P.item) {
+    const s = P.series || {};
+    $("#plTitle").textContent = L.item(P.item);
+    $("#plSub").textContent = [s.title ? L.series(s) : "", L.speaker(s.speaker)].filter(Boolean).join(" · ");
+    setMediaSession();
+  }
+  if (!P.sleep) $("#plSleep span").textContent = t("sleep");
+}
+function setLang(lang) {
+  LANG = lang === "te" ? "te" : "en";
+  store.set("lang", LANG);
+  applyLang();
+  route();
 }
 
 /* ============================================================ API */
@@ -189,11 +317,10 @@ async function enterApp() {
   $("#app").hidden = false;
   $("#tabbar").hidden = false;
   const label = data.name || data.email;
-  $("#meName").textContent = label;
-  $("#meEmail").textContent = data.email;
   $("#meAvatar").textContent = [...label][0].toUpperCase();
+  $("#meAvatar").title = `${data.name || ""} <${data.email}>`;
   $("#adminLink").hidden = $("#adminTab").hidden = !data.is_admin;
-  $("#view").innerHTML = `<div class="skeleton" style="height:220px"></div>`;
+  $("#view").innerHTML = `<div class="empty">Loading…</div>`;
   await Promise.all([loadCatalog(), loadProgress()]);
   route();
   restoreLast();
@@ -215,7 +342,7 @@ function route() {
   $$("[data-route]").forEach((a) =>
     a.dataset.route === navName ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   collapsePlayer();
-  const views = { home: viewHome, library: viewLibrary, series: viewSeries, requests: viewRequests, admin: viewAdmin };
+  const views = { home: viewHome, library: viewLibrary, series: viewSeries, requests: viewRequests, admin: viewAdmin, settings: viewSettings };
   (views[r.name] || viewHome)(r, seq);
   window.scrollTo(0, 0);
 }
@@ -227,105 +354,114 @@ function setView(html, title) {
 }
 
 /* ============================================================ views */
-function seriesCard(s) {
-  return `<a class="card" href="#/series/${s.id}">
-    ${cover(s)}
-    <span><span class="card-title">${esc(s.title)}</span>
-    <span class="card-meta">${plural(s.item_count, "episode")}${s.duration_s ? " · " + fmtDur(s.duration_s) : ""}</span></span></a>`;
-}
 function groupByCategory(list) {
   const g = new Map();
   for (const s of list) { if (!g.has(s.category)) g.set(s.category, []); g.get(s.category).push(s); }
   return g;
 }
-function resumeCard(p) {
-  const s = state.seriesById.get(p.item.series_id) || { title: p.series_title, category: "" };
-  const pct = p.item.duration_s ? Math.min(100, (p.position_s / p.item.duration_s) * 100) : 0;
-  const left = p.item.duration_s ? fmtDur(p.item.duration_s - p.position_s) + " left" : "";
-  return `<button type="button" class="resume" data-play="${p.item.id}">
-    ${cover(s, "cover-sm")}
-    <span class="resume-body">
-      <span class="resume-title">${esc(p.item.title)}</span>
-      <span class="resume-sub">${esc(p.series_title)}${left ? " · " + left : ""}</span>
-      <span class="meter"><i style="width:${pct.toFixed(1)}%"></i></span>
-    </span>
-    <span class="resume-play">${icon("play")}</span></button>`;
+const seriesOf = (p) => state.seriesById.get(p.item.series_id) || { title: p.series_title, category: "", speaker: "" };
+const pctOf = (pos, dur) => (dur ? Math.min(100, (pos / dur) * 100) : 0);
+const bar = (pct) => `<span class="bar"><i style="width:${pct.toFixed(1)}%"></i></span>`;
+const epCount = (n) => t(n === 1 ? "episode" : "episodes", { n });
+const statusPillT = (s) => `<span class="pill-status ${esc(s)}">${esc(t("st_" + s))}</span>`;
+
+/* per-series listening state, from the progress map */
+function seriesProgress(s) {
+  const rows = [...state.progress.values()].filter((p) => p.item.series_id === s.id);
+  const heard = rows.filter(isFinished).length;
+  return { started: rows.length, heard };
+}
+
+function tile(s) {
+  return `<a class="tile" href="#/series/${s.id}">${cover(s)}
+    <span><span class="tile-title">${esc(L.series(s))}</span>
+    <span class="tile-meta">${epCount(s.item_count)} · ${fmtDur(s.duration_s)}</span></span></a>`;
+}
+function resumeTile(p) {
+  const s = seriesOf(p);
+  return `<button type="button" class="tile" data-play="${p.item.id}">${cover(s)}
+    <span><span class="tile-title">${esc(L.item(p.item))}</span>
+    <span class="tile-meta">${t("left", { d: fmtDur(p.item.duration_s - p.position_s) })}</span></span>
+    ${bar(pctOf(p.position_s, p.item.duration_s))}</button>`;
 }
 
 function viewHome(_r, seq) {
-  const first = (state.me.name || "").split(/\s+/)[0];
-  const episodes = state.catalog.reduce((a, s) => a + s.item_count, 0);
-  const hours = Math.round(state.catalog.reduce((a, s) => a + (s.duration_s || 0), 0) / 3600);
   const resume = resumeList();
   const groups = groupByCategory(state.catalog);
   const top = resume[0];
+  let html = "";
 
-  let html = `<section class="hero">
-    <div class="hero-kicker">నమస్కారం${first ? ", " + esc(first) : ""}</div>
-    <h1>What would you like to hear today?</h1>
-    <p>Ad-free pravachanam that remembers where you stopped, on every device.</p>
-    <div class="hero-stats">
-      <div><b>${state.catalog.length}</b><span>series</span></div>
-      <div><b>${episodes}</b><span>episodes</span></div>
-      <div><b>${hours}</b><span>hours of listening</span></div>
-    </div>
-    ${top
-      ? `<button type="button" class="btn btn-primary" data-play="${top.item.id}">${icon("play")} Resume ${esc(top.item.title)}</button>`
-      : `<a class="btn btn-primary" href="#/library">${icon("library")} Browse the library</a>`}
-  </section>`;
-
-  if (resume.length) {
-    html += `<section class="section"><div class="section-head"><h2>Continue listening</h2></div>
-      <div class="resume-row">${resume.slice(0, 12).map(resumeCard).join("")}</div></section>`;
+  if (top) {
+    const s = seriesOf(top);
+    const pct = pctOf(top.position_s, top.item.duration_s);
+    html += `<section class="section continue art" style="${artVars(s)}">
+      <a href="#/series/${s.id}">${cover(s)}</a>
+      <div>
+        <div class="eyebrow">${t("continue")}</div>
+        <h2>${esc(L.item(top.item))}</h2>
+        <div class="by">${esc(L.series(s))}${s.speaker ? ` · <b>${esc(t("by", { s: L.speaker(s.speaker) }))}</b>` : ""}</div>
+        <div class="continue-progress">${bar(pct)}<span>${t("left", { d: fmtDur(top.item.duration_s - top.position_s) })}</span></div>
+        <button type="button" class="btn btn-primary" data-play="${top.item.id}">${icon("play")} ${t("resume")}</button>
+      </div>
+    </section>`;
+  } else {
+    const first = (state.me.name || "").split(/\s+/)[0];
+    html += `<section class="section"><h1 class="page-title">${t("namaskaram")}${first ? ", " + esc(first) : ""}</h1>
+      <p class="muted" style="margin-top:4px">${t("pickSeries")}</p></section>`;
   }
-  if (groups.size > 1) {
-    html += `<section class="section"><div class="section-head"><h2>Collections</h2><a href="#/library">See all</a></div>
-      <div class="collections">${[...groups].map(([cat, list]) => {
-        const n = list.reduce((a, s) => a + s.item_count, 0);
-        return `<a class="collection" href="#/library?cat=${encodeURIComponent(cat)}">
-          ${cover({ title: human(cat), category: cat }, "cover-sm")}
-          <span><b>${esc(human(cat))}</b><span>${plural(list.length, "series")} · ${plural(n, "episode")}</span></span></a>`;
-      }).join("")}</div></section>`;
+  if (resume.length > 1) {
+    html += `<section class="section"><div class="section-head"><h2>${t("recent")}</h2></div>
+      <div class="carousel">${resume.slice(1, 13).map(resumeTile).join("")}</div></section>`;
   }
+  const singles = [];
   for (const [cat, list] of groups) {
-    html += `<section class="section"><div class="section-head"><h2>${esc(human(cat))}</h2>
-      <a href="#/library?cat=${encodeURIComponent(cat)}">See all</a></div>
-      <div class="shelf">${list.map(seriesCard).join("")}</div></section>`;
+    if (list.length === 1) { singles.push(list[0]); continue; }  // gathered below
+    html += `<section class="section"><div class="section-head"><h2>${esc(L.cat(cat))}</h2>
+      <a href="#/library?cat=${encodeURIComponent(cat)}">${t("seeAll")}</a></div>
+      <div class="carousel">${list.map(tile).join("")}</div></section>`;
   }
-  if (!state.catalog.length) {
-    html += `<div class="empty"><b>The library is empty</b>Nothing has been ingested yet.</div>`;
+  if (singles.length) {
+    html += `<section class="section"><div class="section-head"><h2>${t("more")}</h2></div>
+      <div class="carousel">${singles.map(tile).join("")}</div></section>`;
   }
+  if (!state.catalog.length) html += `<div class="empty"><b>${t("emptyLib")}</b>${t("emptyLibSub")}</div>`;
   if (!stale(seq)) setView(html);
 }
 
 function viewLibrary(r) {
   const cats = [...groupByCategory(state.catalog).keys()];
   let cat = r.params.get("cat") || "";
-  if (cat && !cats.includes(cat)) cat = "";
+  if (cat && cat !== "_progress" && !cats.includes(cat)) cat = "";
   let q = r.params.get("q") || "";
-  const episodes = state.catalog.reduce((a, s) => a + s.item_count, 0);
+  const chip = (val, label) => `<button type="button" class="chip" data-cat="${esc(val)}" aria-pressed="${val === cat}">${esc(label)}</button>`;
 
-  setView(`<div class="page-head"><div><h1>Library</h1>
-      <p>${plural(state.catalog.length, "series")} · ${plural(episodes, "episode")}</p></div></div>
-    <div class="lib-tools">
-      <label class="search-box">${icon("search")}<input id="libSearch" type="search" placeholder="Search series, speakers, collections…" value="${esc(q)}" aria-label="Search the library" /></label>
-      <div class="chips" role="group" aria-label="Collection">
-        <button type="button" class="chip" data-cat="" aria-pressed="${!cat}">All</button>
-        ${cats.map((c) => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${c === cat}">${esc(human(c))}</button>`).join("")}
-      </div>
+  setView(`<div class="lib-head"><h1 class="page-title">${t("library")}</h1>
+      <label class="lib-search">${icon("search")}<input id="libSearch" type="search" placeholder="${esc(t("searchLib"))}" value="${esc(q)}" aria-label="${esc(t("search"))}" /></label></div>
+    <div class="chips" role="group" aria-label="Filter">
+      ${chip("", t("all"))}${chip("_progress", t("inProgress"))}${cats.map((c) => chip(c, L.cat(c))).join("")}
     </div>
-    <div id="libList"></div>`, "Library");
+    <div id="libList"></div>`, t("library"));
 
   const draw = () => {
     const needle = q.trim().toLowerCase();
-    const list = state.catalog.filter((s) =>
-      (!cat || s.category === cat) &&
-      (!needle || `${s.title} ${s.speaker} ${human(s.category)}`.toLowerCase().includes(needle)));
-    const groups = groupByCategory(list);
+    const list = [...groupByCategory(state.catalog).values()].flat().filter((s) => {
+      if (cat === "_progress") { if (!seriesProgress(s).started) return false; }
+      else if (cat && s.category !== cat) return false;
+      // match English and Telugu names, whichever the listener types
+      return !needle || `${s.title} ${s.speaker} ${human(s.category)} ${teFull(s.title)} ${teFull(s.category)} ${teFull(s.speaker)}`.toLowerCase().includes(needle);
+    });
     $("#libList").innerHTML = list.length
-      ? [...groups].map(([c, l]) => (cat ? "" : `<div class="cat-label">${esc(human(c))}</div>`) +
-          `<div class="grid">${l.map(seriesCard).join("")}</div>`).join("")
-      : `<div class="empty"><b>No matches</b>Try a different word — or <a href="#/requests" style="color:var(--accent)">request it</a>.</div>`;
+      ? `<p class="count-line">${t("seriesCount", { n: list.length })}</p><div class="rows">${list.map((s) => {
+          const { started, heard } = seriesProgress(s);
+          const prog = !started ? `<span>${fmtDur(s.duration_s)}</span>`
+            : `${bar(Math.max(3, heard / s.item_count * 100))}<span>${heard ? t("finishedOf", { a: heard, b: s.item_count }) : t("inProgress")}</span>`;
+          return `<a class="row" href="#/series/${s.id}">${cover(s)}
+            <span class="row-main"><span class="row-title">${esc(L.series(s))}</span>
+              <span class="row-sub">${esc(t("by", { s: L.speaker(s.speaker) }))} · ${epCount(s.item_count)}</span>
+              <span class="row-meta">${prog}</span></span>
+            <span class="row-go">${icon("right")}</span></a>`;
+        }).join("")}</div>`
+      : `<div class="empty"><b>${t("noMatch")}</b>${t("noMatchSub")}</div>`;
   };
   const sync = () => {
     const p = new URLSearchParams();
@@ -333,11 +469,11 @@ function viewLibrary(r) {
     if (q) p.set("q", q);
     history.replaceState(null, "", "#/library" + (p.toString() ? "?" + p : ""));
   };
-  let t;
+  let timer;
   $("#libSearch").addEventListener("input", (e) => {
     q = e.target.value;
-    clearTimeout(t);
-    t = setTimeout(() => { draw(); sync(); }, 120);
+    clearTimeout(timer);
+    timer = setTimeout(() => { draw(); sync(); }, 120);
   });
   $$(".chip[data-cat]").forEach((b) => b.addEventListener("click", () => {
     cat = b.dataset.cat;
@@ -348,87 +484,96 @@ function viewLibrary(r) {
 }
 
 async function viewSeries(r, seq) {
-  if (!state.details.has(r.id)) setView(`<div class="skeleton" style="height:260px"></div>`);
+  if (!state.details.has(r.id)) setView(`<div class="empty">${t("loading")}</div>`);
   const d = await getSeries(r.id);
   if (stale(seq)) return;
-  if (!d) { setView(`<div class="empty"><b>Series not found</b><a href="#/library" style="color:var(--accent)">Back to the library</a></div>`); return; }
+  if (!d) { setView(`<div class="empty"><b>${t("notFound")}</b><a href="#/library">${t("backLib")}</a></div>`); return; }
   const { series: s, items } = d;
 
   const inSeries = items.map((it) => state.progress.get(it.id)).filter(Boolean)
     .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
   const last = inSeries[0];
-  let target = items[0], label = "Play from the start";
+  let target = items[0], label = t("play");
   if (last) {
     const idx = items.findIndex((it) => it.id === last.item_id);
-    if (isFinished(last) && items[idx + 1]) { target = items[idx + 1]; label = `Play episode ${items[idx + 1].index_no || idx + 2}`; }
-    else { target = items[idx]; label = `Resume episode ${items[idx].index_no || idx + 1}`; }
+    if (isFinished(last) && items[idx + 1]) { target = items[idx + 1]; label = t("playEp", { n: items[idx + 1].index_no || idx + 2 }); }
+    else { target = items[idx]; label = t("resumeEp", { n: items[idx].index_no || idx + 1 }); }
   }
-  const started = inSeries.length;
+  const heard = inSeries.filter(isFinished).length;
+  // the secondary line shows the *other* language
+  const alt = LANG === "te" ? s.title : teFull(s.title);
 
-  setView(`<a class="back" href="#/library?cat=${encodeURIComponent(s.category)}">${icon("left")} ${esc(human(s.category)) || "Library"}</a>
-    <section class="series-hero">
+  setView(`<a class="back" href="#/library">${icon("left")} ${t("back")}</a>
+    <section class="title-hero art" style="${artVars(s)}">
       ${cover(s)}
-      <div>
-        <div class="series-kicker">${esc(human(s.category))}</div>
-        <h1>${esc(s.title)}</h1>
-        <div class="series-meta">${esc(s.speaker)} · ${plural(items.length, "episode")} · ${fmtDur(s.duration_s)}</div>
+      <div class="title-info">
+        <div class="eyebrow">${esc(L.cat(s.category))}</div>
+        <h1>${esc(L.series(s))}</h1>
+        ${alt && alt !== L.series(s) ? `<div class="title-te">${esc(alt)}</div>` : ""}
+        <div class="by"><b>${esc(t("by", { s: L.speaker(s.speaker) }))}</b></div>
         ${s.description ? `<p class="muted" style="margin-top:10px;max-width:60ch">${esc(s.description)}</p>` : ""}
-        <div class="series-actions">
+        <div class="facts">
+          <div><span>${t("length")}</span><b>${fmtDur(s.duration_s)}</b></div>
+          <div><span>${t("episodesLbl")}</span><b>${items.length}</b></div>
+          <div><span>${t("finished")}</span><b>${heard} / ${items.length}</b></div>
+        </div>
+        <div class="title-actions">
           ${target ? `<button type="button" class="btn btn-primary" data-play="${target.id}">${icon("play")} ${esc(label)}</button>` : ""}
         </div>
-        ${started ? `<div class="series-progress">Started ${started} of ${items.length} episodes
-          <div class="meter"><i style="width:${(started / items.length * 100).toFixed(1)}%"></i></div></div>` : ""}
       </div>
     </section>
-    <div class="episodes">${items.map((it, ix) => {
-      const p = state.progress.get(it.id);
-      const done = p && isFinished(p);
-      const pct = p && it.duration_s ? Math.min(100, (p.position_s / it.duration_s) * 100) : 0;
-      const sub = p && !done
-        ? `<span class="meter"><i style="width:${pct.toFixed(1)}%"></i></span><span>${fmtDur(it.duration_s - p.position_s)} left</span>`
-        : done ? `<span>${icon("check", "i")}</span><span>Finished</span>` : "";
-      return `<button type="button" class="ep${done ? " done" : ""}" data-play="${it.id}" data-ep="${it.id}">
-        <span class="ep-num" data-num="${it.index_no || ix + 1}">${it.index_no || ix + 1}</span>
-        <span class="ep-main"><span class="ep-title">${esc(it.title)}</span>${sub ? `<span class="ep-sub">${sub}</span>` : ""}</span>
-        <span class="ep-dur">${fmtDur(it.duration_s)}</span></button>`;
-    }).join("")}</div>`, s.title);
+    <section class="section">
+      <div class="section-head"><h2>${t("episodesHead")}</h2><span class="muted">${epCount(items.length)}</span></div>
+      <div class="episodes">${items.map((it, ix) => {
+        const n = it.index_no || ix + 1;
+        const p = state.progress.get(it.id);
+        const done = p && isFinished(p);
+        const sub = done
+          ? `<span class="ep-sub">${icon("check")}<span>${t("heard")}</span></span>`
+          : p ? `<span class="ep-sub">${bar(pctOf(p.position_s, it.duration_s))}<span>${t("left", { d: fmtDur(it.duration_s - p.position_s) })}</span></span>` : "";
+        return `<button type="button" class="ep${done ? " done" : ""}" data-play="${it.id}" data-ep="${it.id}">
+          <span class="ep-num" data-num="${n}">${n}</span>
+          <span class="ep-main"><span class="ep-title">${esc(L.item(it))}</span>${sub}</span>
+          <span class="ep-dur">${fmtDur(it.duration_s)}</span></button>`;
+      }).join("")}</div>
+    </section>`, L.series(s));
 }
 
 async function viewRequests(_r, seq) {
   const { data } = await api("/requests/mine");
   if (stale(seq)) return;
   const mine = Array.isArray(data) ? data : [];
-  setView(`<div class="page-head"><div><h1>Requests</h1>
-      <p>Missing a discourse you love? Ask, and it may join the library.</p></div></div>
+  setView(`<h1 class="page-title">${t("requests")}</h1>
+    <p class="muted" style="margin-top:4px">${t("reqLede")}</p>
     <div class="two-col">
-      <section class="panel">
-        <h2>Request a discourse</h2>
-        <p>Name the book, parvam or series — add the speaker or a link if you have one.</p>
+      <section class="card">
+        <h2>${t("reqFormH")}</h2>
+        <p>${t("reqFormP")}</p>
         <form id="reqForm" class="form">
-          <label class="field"><span>What should we add?</span>
-            <input id="reqTitle" maxlength="300" required placeholder="e.g. Srimad Bhagavatam — Dasama Skandham" /></label>
-          <label class="field"><span>Notes <small class="hint">optional</small></span>
-            <textarea id="reqNotes" maxlength="4000" placeholder="Speaker, YouTube playlist, anything that helps"></textarea></label>
-          <button type="submit" class="btn btn-primary">Send request</button>
+          <label class="field"><span>${t("reqTitleLbl")}</span>
+            <input id="reqTitle" maxlength="300" required placeholder="${esc(t("reqPh"))}" /></label>
+          <label class="field"><span>${t("reqNotes")} <small class="hint">${t("optional")}</small></span>
+            <textarea id="reqNotes" maxlength="4000" placeholder="${esc(t("reqNotesPh"))}"></textarea></label>
+          <button type="submit" class="btn btn-primary">${t("send")}</button>
         </form>
       </section>
       <section>
-        <div class="section-head"><h2>Your requests</h2></div>
-        ${mine.length ? `<div class="req-list">${mine.map((r) => `
+        <div class="section-head"><h2>${t("yourReqs")}</h2></div>
+        ${mine.length ? mine.map((r) => `
           <div class="req">
-            <div class="req-main">
+            <div>
               <div class="req-title">${esc(r.title)}</div>
               ${r.notes ? `<div class="req-notes">${esc(r.notes)}</div>` : ""}
               <div class="req-date">${fmtDate(r.created_at)}</div>
             </div>
             <div class="req-side">
-              <span class="badge ${esc(r.status)}">${esc(r.status)}</span>
-              ${r.resolved_item_id ? `<button type="button" class="btn btn-sm" data-play="${r.resolved_item_id}">${icon("play")} Listen</button>` : ""}
+              ${r.resolved_item_id ? `<button type="button" class="btn btn-sm" data-play="${r.resolved_item_id}">${icon("play")} ${t("listen")}</button>` : ""}
+              ${statusPillT(r.status)}
             </div>
-          </div>`).join("")}</div>`
-          : `<div class="empty"><b>No requests yet</b>Your requests and their status will show here.</div>`}
+          </div>`).join("")
+          : `<div class="empty"><b>${t("noReqs")}</b>${t("noReqsSub")}</div>`}
       </section>
-    </div>`, "Requests");
+    </div>`, t("requests"));
 
   $("#reqForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -438,10 +583,40 @@ async function viewRequests(_r, seq) {
     btn.disabled = true;
     const res = await api("/requests", { method: "POST", json: { title, notes: $("#reqNotes").value.trim() } });
     btn.disabled = false;
-    if (!res.ok) { toast(errText(res.data, "Could not send — try again."), "err"); return; }
-    toast("Thank you — your request is in the queue.");
+    if (!res.ok) { toast(errText(res.data, t("sendFail")), "err"); return; }
+    toast(t("thanks"));
     route();
   });
+}
+
+function viewSettings() {
+  const theme = document.documentElement.dataset.theme || "dark";
+  const seg = (attr, val, label, on) =>
+    `<button type="button" class="seg-btn" ${attr}="${val}" aria-pressed="${on}" aria-selected="${on}">${label}</button>`;
+  setView(`<h1 class="page-title">${t("settings")}</h1>
+    <div class="settings">
+      <section class="card">
+        <h2>${t("language")}</h2>
+        <p>${t("languageHint")}</p>
+        <div class="seg">${seg("data-lang", "te", "తెలుగు", LANG === "te")}${seg("data-lang", "en", "English", LANG === "en")}</div>
+      </section>
+      <section class="card">
+        <h2>${t("theme")}</h2>
+        <div class="seg" style="margin-top:14px">${seg("data-theme-set", "dark", t("dark"), theme === "dark")}${seg("data-theme-set", "light", t("light"), theme === "light")}</div>
+      </section>
+      <section class="card">
+        <h2>${t("account")}</h2>
+        <p>${esc(state.me.name || "")}${state.me.name ? " · " : ""}${esc(state.me.email)}</p>
+        <button type="button" class="btn" id="settingsLogout">${icon("logout")} ${t("signOut")}</button>
+      </section>
+    </div>`, t("settings"));
+  $$("[data-lang]").forEach((b) => b.addEventListener("click", () => setLang(b.dataset.lang)));
+  $$("[data-theme-set]").forEach((b) => b.addEventListener("click", () => {
+    store.set("theme", b.dataset.themeSet);
+    applyTheme(b.dataset.themeSet);
+    viewSettings();
+  }));
+  $("#settingsLogout").addEventListener("click", signOut);
 }
 
 async function viewAdmin(_r, seq) {
@@ -450,51 +625,47 @@ async function viewAdmin(_r, seq) {
   if (stale(seq)) return;
   const s = sum.data || {};
   const list = Array.isArray(reqs.data) ? reqs.data : [];
-  const statuses = ["open", "accepted", "added", "declined"];
-  setView(`<div class="page-head"><div><h1>Admin</h1><p>Catalogue health and the request queue.</p></div></div>
+  const stat = (n, label, hl = "") => `<div class="stat ${hl}"><b>${n ?? "–"}</b><span>${label}</span></div>`;
+  setView(`<h1 class="page-title">Admin</h1>
     <div class="stats">
-      <div class="stat hl"><b>${s.open_requests ?? "–"}</b><span>Open requests</span></div>
-      <div class="stat"><b>${s.users ?? "–"}</b><span>Listeners</span></div>
-      <div class="stat"><b>${s.series ?? "–"}</b><span>Series</span></div>
-      <div class="stat"><b>${s.items ?? "–"}</b><span>Episodes</span></div>
-      <div class="stat"><b>${s.speakers ?? "–"}</b><span>Speakers</span></div>
-      <div class="stat"><b>${s.downloads ?? "–"}</b><span>Downloads</span></div>
+      ${stat(s.open_requests, "Open requests", "hl")}${stat(s.users, "Listeners")}${stat(s.series, "Series")}
+      ${stat(s.items, "Episodes")}${stat(s.speakers, "Speakers")}${stat(s.downloads, "Downloads")}
     </div>
-    <section class="section panel">
+    <section class="section card">
       <h2>Media archive</h2>
       <p>Re-scan the mounted archive. Safe to run any time — existing items are updated in place.</p>
-      <button type="button" class="btn" id="ingestBtn">${icon("refresh")} Re-scan catalogue</button>
+      <button type="button" class="btn" id="ingestBtn">${icon("refresh")}<span>Re-scan catalogue</span></button>
       <div id="ingestResult" class="ingest-result" hidden></div>
     </section>
     <section class="section">
       <div class="section-head"><h2>Request queue</h2><span class="muted">${plural(list.length, "request")}</span></div>
-      ${list.length ? `<div class="req-list">${list.map((r) => `
+      ${list.length ? list.map((r) => `
         <div class="req admin-req" data-rid="${r.id}">
-          <div class="req-main">
+          <div>
             <div class="req-title">#${r.id} · ${esc(r.title)}</div>
             ${r.notes ? `<div class="req-notes">${esc(r.notes)}</div>` : ""}
             <div class="req-date">${esc(r.requester)} · ${fmtDate(r.created_at)}</div>
           </div>
           <div class="admin-ctl">
-            <span class="badge ${esc(r.status)}">${esc(r.status)}</span>
-            <select aria-label="Status for request ${r.id}">${statuses.map((x) => `<option value="${x}"${x === r.status ? " selected" : ""}>${x}</option>`).join("")}</select>
+            ${statusPill(r.status)}
+            <select aria-label="Status for request ${r.id}">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === r.status ? " selected" : ""}>${v}</option>`).join("")}</select>
             <input type="number" min="1" inputmode="numeric" placeholder="Item #" aria-label="Resolved item id" value="${r.resolved_item_id ?? ""}" />
-            <button type="button" class="btn btn-sm">Save</button>
+            <button type="button" class="btn btn-primary btn-sm">Save</button>
           </div>
-        </div>`).join("")}</div>`
+        </div>`).join("")
         : `<div class="empty"><b>Queue is empty</b>No one has asked for anything yet.</div>`}
     </section>`, "Admin");
 
   $("#ingestBtn").addEventListener("click", async (e) => {
-    const btn = e.currentTarget, out = $("#ingestResult");
-    btn.disabled = true; btn.lastChild.textContent = " Scanning…";
+    const btn = e.currentTarget, out = $("#ingestResult"), label = $("span", btn);
+    btn.disabled = true; label.textContent = "Scanning…";
     const res = await api("/admin/ingest", { method: "POST" });
-    btn.disabled = false; btn.lastChild.textContent = " Re-scan catalogue";
+    btn.disabled = false; label.textContent = "Re-scan catalogue";
     out.hidden = false;
     if (!res.ok) { out.textContent = errText(res.data, "Ingest failed."); out.style.color = "var(--danger)"; return; }
     const d = res.data;
     out.style.color = "";
-    out.textContent = `${d.created} new, ${d.updated} updated, ${d.series_created} new series` +
+    out.textContent = `${d.created} new, ${d.updated} updated, ${d.series_created} new series, ${d.covers_changed} covers changed` +
       (d.missing ? ` · ${d.missing} catalogue items have no file on disk` : "");
     state.details.clear();
     await loadCatalog();
@@ -507,7 +678,7 @@ async function viewAdmin(_r, seq) {
       if (raw) json.resolved_item_id = Number(raw);
       const res = await api(`/admin/requests/${row.dataset.rid}`, { method: "PATCH", json });
       if (!res.ok) { toast(errText(res.data), "err"); return; }
-      toast(`Request #${row.dataset.rid} → ${status}`);
+      toast(`Request #${row.dataset.rid} → ${STATUS[status]}`);
       route();
     });
   });
@@ -522,7 +693,7 @@ const P = {
   speed: store.get("speed", 1), sleep: 0, sleepTimer: null, sleepUntil: 0,
   dragging: false, retried: false, lastSaved: 0, pendingSeek: null,
 };
-const narrow = window.matchMedia("(max-width: 860px)");
+const narrow = window.matchMedia("(max-width: 760px)");
 
 async function loadItem(id, { autoplay = true } = {}) {
   if (P.item && P.item.id === id) { if (autoplay) togglePlay(true); return; }
@@ -538,9 +709,9 @@ async function loadItem(id, { autoplay = true } = {}) {
   P.retried = false;
 
   const s = P.series || { title: "", category: "" };
-  $("#plTitle").textContent = it.title;
-  $("#plSub").textContent = [s.title, s.speaker].filter(Boolean).join(" · ");
-  $("#plCover").outerHTML = cover(s, "cover-sm").replace('class="cover', 'id="plCover" class="cover');
+  $("#plTitle").textContent = L.item(it);
+  $("#plSub").textContent = [s.title ? L.series(s) : "", L.speaker(s.speaker)].filter(Boolean).join(" · ");
+  $("#plCover").outerHTML = cover(s, "cover-thumb").replace('class="cover', 'id="plCover" class="cover');
   $("#plPrev").disabled = P.idx <= 0;
   $("#plNext").disabled = P.idx < 0 || P.idx >= P.queue.length - 1;
   $("#player").hidden = false;
@@ -607,7 +778,8 @@ function updateTime(cur, dur) {
     $("#plSeek").style.setProperty("--pct", pct + "%");
     $("#plCur").textContent = fmtClock(cur);
   }
-  $("#plDur").textContent = fmtClock(dur);
+  // audiobook-style: the right-hand clock counts down the time remaining
+  $("#plDur").textContent = "-" + fmtClock(Math.max(0, dur - cur));
   $("#plMiniFill").style.width = pct + "%";
 }
 
@@ -632,14 +804,15 @@ function setMediaSession() {
   if (!("mediaSession" in navigator) || !P.item) return;
   const s = P.series || {};
   navigator.mediaSession.metadata = new MediaMetadata({
-    title: P.item.title, artist: s.speaker || "", album: s.title || "Sravanam",
+    title: L.item(P.item), artist: L.speaker(s.speaker), album: s.title ? L.series(s) : "Sravanam",
+    artwork: s.cover_url ? [{ src: new URL(s.cover_url, location.href).href }] : [],
   });
 }
 if ("mediaSession" in navigator) {
   const ms = navigator.mediaSession;
   const h = {
     play: () => togglePlay(true), pause: () => audio.pause(),
-    seekbackward: (d) => skip(-(d.seekOffset || 15)), seekforward: (d) => skip(d.seekOffset || 30),
+    seekbackward: (d) => skip(-(d.seekOffset || 30)), seekforward: (d) => skip(d.seekOffset || 30),
     previoustrack: playPrev, nexttrack: playNext,
     seekto: (d) => { if (d.seekTime != null) audio.currentTime = d.seekTime; },
   };
@@ -653,12 +826,12 @@ function setSleep(mode) {
   const btn = $("#plSleep");
   btn.classList.toggle("on", !!mode);
   const label = $("span", btn);
-  if (!mode) { label.textContent = "Sleep"; return; }
+  if (!mode) { label.textContent = t("sleep"); return; }
   if (mode === "end") { label.textContent = "End of episode"; return; }
   P.sleepUntil = Date.now() + mode * 60000;
   const tick = () => {
     const left = P.sleepUntil - Date.now();
-    if (left <= 0) { audio.pause(); setSleep(0); toast("Sleep timer — paused. శుభరాత్రి 🌙"); return; }
+    if (left <= 0) { audio.pause(); setSleep(0); toast("Sleep timer — paused."); return; }
     label.textContent = `${Math.ceil(left / 60000)} min`;
   };
   tick();
@@ -714,8 +887,8 @@ audio.addEventListener("ended", async () => {
   api(`/progress/${it.id}`, { method: "PUT", json: { position_s: Math.round(it.duration_s || audio.duration) } });
   P.lastSaved = 0;
   if (P.sleep === "end") { setSleep(0); toast("Sleep timer — stopped at the end of the episode."); return; }
-  if (P.idx >= 0 && P.idx < P.queue.length - 1) { toast("Up next: " + P.queue[P.idx + 1].title); playNext(); }
-  else toast("You've finished this series. 🙏");
+  if (P.idx >= 0 && P.idx < P.queue.length - 1) { toast(t("upNext", { t: L.item(P.queue[P.idx + 1]) })); playNext(); }
+  else toast(t("seriesDone"));
 });
 audio.addEventListener("error", async () => {
   if (!P.item || !audio.src) return;
@@ -732,7 +905,7 @@ audio.addEventListener("error", async () => {
 
 /* player controls */
 $("#plPlay").addEventListener("click", () => togglePlay());
-$("#plBack").addEventListener("click", () => skip(-15));
+$("#plBack").addEventListener("click", () => skip(-30));
 $("#plFwd").addEventListener("click", () => skip(30));
 $("#plPrev").addEventListener("click", playPrev);
 $("#plNext").addEventListener("click", playNext);
@@ -779,7 +952,7 @@ document.addEventListener("keydown", (e) => {
   if (["input", "textarea", "select"].includes(tag) || e.target.isContentEditable) return;
   if (e.key === "Escape") { collapsePlayer(); return; }
   if ((e.key === " " && !["button", "a"].includes(tag)) || e.key === "k") { e.preventDefault(); togglePlay(); }
-  else if (e.key === "ArrowLeft" || e.key === "j") { e.preventDefault(); skip(-15); }
+  else if (e.key === "ArrowLeft" || e.key === "j") { e.preventDefault(); skip(-30); }
   else if (e.key === "ArrowRight" || e.key === "l") { e.preventDefault(); skip(30); }
 });
 
@@ -787,16 +960,22 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 window.addEventListener("pagehide", () => saveProgress(true));
 window.addEventListener("hashchange", route);
 
+/* top-bar search jumps to the library */
+$("#topSearch").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = $("#topSearchInput").value.trim();
+  location.hash = "#/library" + (q ? "?q=" + encodeURIComponent(q) : "");
+});
+
 /* theme */
 function applyTheme(t) {
   if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
-  const dark = t ? t === "dark" : !window.matchMedia("(prefers-color-scheme: light)").matches;
+  const dark = t !== "light";  // dark is the default look; light is opt-in
   $("#themeBtn").innerHTML = icon(dark ? "sun" : "moon");
   $("#themeBtn").setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
 }
 $("#themeBtn").addEventListener("click", () => {
-  const cur = document.documentElement.dataset.theme ||
-    (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  const cur = document.documentElement.dataset.theme || "dark";
   const next = cur === "dark" ? "light" : "dark";
   store.set("theme", next);
   applyTheme(next);
@@ -812,4 +991,5 @@ $("#logoutBtn").addEventListener("click", signOut);
 $("#plSpeed").textContent = P.speed + "×";
 $("#plSpeed").classList.toggle("on", P.speed !== 1);
 
+applyLang();
 if (state.token) enterApp(); else showAuth();

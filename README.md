@@ -23,6 +23,20 @@ can request any discourse they want added.
 - **Accounts** — email + password with JWT sessions; admin endpoints are role-gated.
 - **One deployable** — the FastAPI process serves both the JSON API and the web client.
 
+## Cover art
+
+Drop an image into a series folder, next to its MP3s, and re-scan (Admin → Re-scan, or
+`python -m app.ingest`):
+
+```
+/media/Sampoorna_Ramayanam/Sundara_Kanda/cover.jpg
+```
+
+Recognised names: `cover`, `folder`, `front` or `artwork` with `.jpg`, `.jpeg`, `.png` or
+`.webp` (any case). Square images look best (1000×1000 or larger is plenty). Series without an
+image get a generated cover with their Telugu title. Replacing the file and re-scanning updates
+it everywhere, including phone lock-screen artwork.
+
 ## Stack
 
 | Layer | Choice |

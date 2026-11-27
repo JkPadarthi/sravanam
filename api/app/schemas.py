@@ -41,6 +41,7 @@ class SeriesOut(BaseModel):
     sort_order: int
     item_count: int
     duration_s: float = 0.0
+    cover_url: str | None = None
 
 
 class SeriesDetail(BaseModel):

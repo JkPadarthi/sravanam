@@ -1,11 +1,34 @@
+import hashlib
+import os
+import tempfile
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app import models, schemas
+from app.config import settings
 from app.db import get_db
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
+
+
+def _cover_file(s: models.Series) -> Path | None:
+    if not s.cover_path:
+        return None
+    root = Path(settings.media_root).resolve()
+    full = (root / s.cover_path).resolve()
+    if not full.is_relative_to(root) or not full.is_file():
+        return None
+    return full
+
+
+def _cover_url(s: models.Series) -> str | None:
+    f = _cover_file(s)
+    # mtime in the URL: replacing cover.jpg busts browser caches automatically
+    return f"/catalog/series/{s.id}/cover?v={int(f.stat().st_mtime)}" if f else None
 
 
 def _series_out(s: models.Series, item_count: int, duration_s: float) -> schemas.SeriesOut:
@@ -18,6 +41,7 @@ def _series_out(s: models.Series, item_count: int, duration_s: float) -> schemas
         sort_order=s.sort_order,
         item_count=item_count,
         duration_s=duration_s or 0.0,
+        cover_url=_cover_url(s),
     )
 
 
@@ -61,3 +85,54 @@ def item_detail(item_id: int, db: Session = Depends(get_db)):
     if item is None:
         raise HTTPException(404, "Item not found")
     return item
+
+
+def _sniff(path: Path) -> str:
+    """Media type from the file's bytes — covers are often JPEGs named .png."""
+    with path.open("rb") as fh:
+        head = fh.read(12)
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith(b"\x89PNG"):
+        return "image/png"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return "application/octet-stream"
+
+
+def _resized(src: Path) -> Path | None:
+    """A cover_px-wide JPEG copy of the cover, cached by source path + mtime.
+    Originals are often 1–3 MB; the copy is ~100 KB. None if Pillow can't read it."""
+    st = src.stat()
+    key = f"{hashlib.sha1(str(src).encode()).hexdigest()[:16]}-{int(st.st_mtime)}-{st.st_size}-{settings.cover_px}.jpg"
+    out = Path(settings.cache_dir) / "covers" / key
+    if out.is_file():
+        return out
+    try:
+        from PIL import Image, ImageOps
+
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with Image.open(src) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            im.thumbnail((settings.cover_px, settings.cover_px), Image.LANCZOS)
+            fd, tmp = tempfile.mkstemp(dir=out.parent, suffix=".tmp")
+            with os.fdopen(fd, "wb") as fh:
+                im.save(fh, "JPEG", quality=84, optimize=True, progressive=True)
+        os.replace(tmp, out)  # atomic: safe with several workers
+        return out
+    except Exception:
+        return None
+
+
+@router.get("/series/{series_id}/cover")
+def series_cover(series_id: int, db: Session = Depends(get_db)):
+    """Cover art for a series (public, like the rest of the catalogue).
+    The URL carries the file's mtime, so it can be cached for a long time."""
+    s = db.get(models.Series, series_id)
+    f = _cover_file(s) if s else None
+    if f is None:
+        raise HTTPException(404, "No cover for this series")
+    small = _resized(f)
+    path, media_type = (small, "image/jpeg") if small else (f, _sniff(f))
+    return FileResponse(path, media_type=media_type,
+                        headers={"Cache-Control": "public, max-age=2592000, immutable"})

@@ -3,25 +3,23 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#120e0b" media="(prefers-color-scheme: dark)" />
-<meta name="theme-color" content="#faf5ec" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#0E1715" />
 <meta name="description" content="Free, ad-free Telugu pravachanam. Listen, resume anywhere, request a discourse." />
-<title>Sravanam — Telugu Pravachanam</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪔</text></svg>" />
-<link rel="stylesheet" href="/style.css?v=3" />
+<title>Sravanam</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23F4B33D'/><circle cx='50' cy='50' r='16' fill='white'/></svg>" />
+<link rel="stylesheet" href="/style.css?v=7" />
 </head>
 <body>
 
-<!-- Icon sprite (feather-style strokes; play/pause filled) -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
-    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol>
-    <symbol id="i-library" viewBox="0 0 24 24"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.2 12 3l9 7.2V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><rect x="3" y="4" width="4" height="16" rx="1"/><rect x="9" y="4" width="4" height="16" rx="1"/><path d="m15.5 5.2 3.8-1 3.2 15.3-3.8 1z"/></symbol>
     <symbol id="i-request" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6M9 10h6"/></symbol>
     <symbol id="i-admin" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
-    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z" fill="currentColor" stroke="none"/></symbol>
-    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 4.8v14.4a1 1 0 0 0 1.5.86l11.3-7.2a1 1 0 0 0 0-1.72L9.5 3.94A1 1 0 0 0 8 4.8z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4.2" height="16" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.8" y="4" width="4.2" height="16" rx="1.2" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-prev" viewBox="0 0 24 24"><path d="M19 20 9 12l10-8z" fill="currentColor"/><path d="M5 19V5"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="m5 4 10 8-10 8z" fill="currentColor"/><path d="M19 5v14"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M3 4v6h6"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L3 10"/></symbol>
@@ -31,6 +29,7 @@
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 4v6h-6M3 20v-6h6"/><path d="M3.5 9a9 9 0 0 1 14.9-3.4L21 10M3 14l2.6 4.4A9 9 0 0 0 20.5 15"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
@@ -39,17 +38,12 @@
   </defs>
 </svg>
 
-<!-- ============ SIGN-IN ============ -->
+<!-- ============ SIGN IN ============ -->
 <section id="auth" class="auth" hidden>
-  <div class="auth-art" aria-hidden="true">
-    <div class="lamp">🪔</div>
-    <p class="auth-quote">శ్రవణం కీర్తనం విష్ణోః స్మరణం…</p>
-    <p class="auth-quote-sub">Listening is the first of the nine forms of devotion.</p>
-  </div>
-  <div class="auth-panel">
-    <div class="auth-brand"><span class="brand-mark">శ్ర</span><span>Sravanam</span></div>
-    <h1 class="auth-title">Pravachanam, freely.</h1>
-    <p class="auth-lede">Ad-free Telugu discourses. Pick up where you left off on any device, and ask for the next one you want to hear.</p>
+  <div class="auth-card">
+    <div class="brand brand-lg"><span class="brand-mark">శ్ర</span><span>Sravanam</span></div>
+    <h1 class="auth-title">Telugu pravachanam, free for everyone.</h1>
+    <p class="auth-lede">Ad-free listening that remembers where you stopped — on every device.</p>
 
     <div class="seg" role="tablist" aria-label="Account">
       <button type="button" role="tab" id="tabLogin" class="seg-btn" aria-selected="true">Sign in</button>
@@ -73,32 +67,32 @@
       <p id="authError" class="form-error" role="alert" hidden></p>
       <button type="submit" class="btn btn-primary btn-block" id="authSubmit">Sign in</button>
     </form>
-
-    <p class="fineprint">Everything here is free to listen. Audio comes from publicly available pravachanam, and the source links stay open.</p>
+    <p class="fineprint">Audio comes from publicly available pravachanam; source links stay open.</p>
   </div>
 </section>
 
 <!-- ============ APP ============ -->
-<div id="app" class="shell" hidden>
-  <aside class="rail" aria-label="Main">
-    <a class="brand" href="#/"><span class="brand-mark">శ్ర</span><span>Sravanam</span></a>
-    <nav class="nav" id="nav">
-      <a class="nav-link" href="#/" data-route="home"><svg class="i"><use href="#i-home"/></svg><span>Home</span></a>
-      <a class="nav-link" href="#/library" data-route="library"><svg class="i"><use href="#i-library"/></svg><span>Library</span></a>
-      <a class="nav-link" href="#/requests" data-route="requests"><svg class="i"><use href="#i-request"/></svg><span>Requests</span></a>
-      <a class="nav-link" href="#/admin" data-route="admin" id="adminLink" hidden><svg class="i"><use href="#i-admin"/></svg><span>Admin</span></a>
-    </nav>
-    <div class="rail-foot">
-      <div class="me">
-        <span class="avatar" id="meAvatar">?</span>
-        <span class="me-text"><b id="meName"></b><small id="meEmail"></small></span>
-      </div>
-      <div class="rail-actions">
+<div id="app" class="app" hidden>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/"><span class="brand-mark">శ్ర</span><span>Sravanam</span></a>
+      <nav class="nav" aria-label="Main">
+        <a href="#/" data-route="home" data-i18n="home">Home</a>
+        <a href="#/library" data-route="library" data-i18n="library">Library</a>
+        <a href="#/requests" data-route="requests" data-i18n="requests">Requests</a>
+        <a href="#/admin" data-route="admin" id="adminLink" hidden data-i18n="admin">Admin</a>
+      </nav>
+      <form class="top-search" id="topSearch" role="search">
+        <svg class="i"><use href="#i-search"/></svg>
+        <input id="topSearchInput" type="search" placeholder="Search" data-i18n-ph="search" aria-label="Search the library" />
+      </form>
+      <div class="top-actions">
         <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle theme"><svg class="i"><use href="#i-moon"/></svg></button>
+        <a class="avatar" id="meAvatar" href="#/settings" data-route="settings" aria-label="Settings">?</a>
         <button class="icon-btn" id="logoutBtn" type="button" aria-label="Sign out" title="Sign out"><svg class="i"><use href="#i-logout"/></svg></button>
       </div>
     </div>
-  </aside>
+  </header>
 
   <main class="main" id="main" tabindex="-1">
     <div id="view" class="view"></div>
@@ -111,7 +105,7 @@
   <button type="button" class="icon-btn pl-collapse" id="plCollapse" aria-label="Minimise player"><svg class="i"><use href="#i-down"/></svg></button>
 
   <button type="button" class="pl-meta" id="plExpand" aria-label="Open player">
-    <span class="cover cover-sm" id="plCover"></span>
+    <span id="plCover" class="cover cover-thumb"></span>
     <span class="pl-titles">
       <span class="pl-title" id="plTitle">—</span>
       <span class="pl-sub" id="plSub"></span>
@@ -119,39 +113,38 @@
   </button>
 
   <div class="pl-center">
-    <div class="pl-controls">
-      <button type="button" class="icon-btn" id="plPrev" aria-label="Previous episode"><svg class="i"><use href="#i-prev"/></svg></button>
-      <button type="button" class="icon-btn skip" id="plBack" aria-label="Back 15 seconds"><svg class="i"><use href="#i-back"/></svg><span>15</span></button>
-      <button type="button" class="play-btn" id="plPlay" aria-label="Play"><svg class="i"><use href="#i-play"/></svg></button>
-      <button type="button" class="icon-btn skip" id="plFwd" aria-label="Forward 30 seconds"><svg class="i"><use href="#i-fwd"/></svg><span>30</span></button>
-      <button type="button" class="icon-btn" id="plNext" aria-label="Next episode"><svg class="i"><use href="#i-next"/></svg></button>
-    </div>
     <div class="pl-seek">
       <span class="time" id="plCur">0:00</span>
       <input type="range" id="plSeek" min="0" max="1000" value="0" step="1" aria-label="Seek" />
       <span class="time" id="plDur">0:00</span>
     </div>
+    <div class="pl-controls">
+      <button type="button" class="icon-btn" id="plPrev" aria-label="Previous episode"><svg class="i"><use href="#i-prev"/></svg></button>
+      <button type="button" class="icon-btn skip" id="plBack" aria-label="Back 30 seconds"><svg class="i"><use href="#i-back"/></svg><span>30</span></button>
+      <button type="button" class="play-btn" id="plPlay" aria-label="Play"><svg class="i"><use href="#i-play"/></svg></button>
+      <button type="button" class="icon-btn skip" id="plFwd" aria-label="Forward 30 seconds"><svg class="i"><use href="#i-fwd"/></svg><span>30</span></button>
+      <button type="button" class="icon-btn" id="plNext" aria-label="Next episode"><svg class="i"><use href="#i-next"/></svg></button>
+    </div>
   </div>
 
   <div class="pl-extra">
-    <button type="button" class="chip-btn" id="plSpeed" aria-label="Playback speed">1×</button>
-    <button type="button" class="chip-btn" id="plSleep" aria-label="Sleep timer"><svg class="i"><use href="#i-clock"/></svg><span>Sleep</span></button>
+    <button type="button" class="pill" id="plSpeed" aria-label="Playback speed">1×</button>
+    <button type="button" class="pill" id="plSleep" aria-label="Sleep timer"><svg class="i"><use href="#i-clock"/></svg><span>Sleep</span></button>
     <a class="icon-btn" id="plDownload" aria-label="Download episode" title="Download"><svg class="i"><use href="#i-download"/></svg></a>
   </div>
 
   <audio id="audio" preload="metadata"></audio>
 </section>
 
-<!-- mobile tab bar -->
 <nav class="tabbar" id="tabbar" aria-label="Main" hidden>
-  <a href="#/" data-route="home"><svg class="i"><use href="#i-home"/></svg><span>Home</span></a>
-  <a href="#/library" data-route="library"><svg class="i"><use href="#i-library"/></svg><span>Library</span></a>
-  <a href="#/requests" data-route="requests"><svg class="i"><use href="#i-request"/></svg><span>Requests</span></a>
-  <a href="#/admin" data-route="admin" id="adminTab" hidden><svg class="i"><use href="#i-admin"/></svg><span>Admin</span></a>
+  <a href="#/" data-route="home"><svg class="i"><use href="#i-home"/></svg><span data-i18n="home">Home</span></a>
+  <a href="#/library" data-route="library"><svg class="i"><use href="#i-library"/></svg><span data-i18n="library">Library</span></a>
+  <a href="#/requests" data-route="requests"><svg class="i"><use href="#i-request"/></svg><span data-i18n="requests">Requests</span></a>
+  <a href="#/admin" data-route="admin" id="adminTab" hidden><svg class="i"><use href="#i-admin"/></svg><span data-i18n="admin">Admin</span></a>
 </nav>
 
 <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 
-<script src="/app.js?v=3"></script>
+<script src="/app.js?v=7"></script>
 </body>
 </html>

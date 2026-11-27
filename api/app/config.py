@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     media_url_ttl_minutes: int = 60 * 6
     media_root: str = "/media"
     web_root: str = "web"
+    # Resized cover art is cached here (the media mount is read-only).
+    cache_dir: str = "/tmp/sravanam-cache"
+    cover_px: int = 800
     # The web client is served from the same origin, so no CORS is needed by default.
     # Set e.g. CORS_ORIGINS='["https://example.org"]' only for a separately hosted client.
     cors_origins: list[str] = []

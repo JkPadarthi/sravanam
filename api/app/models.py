@@ -36,6 +36,8 @@ class Series(Base):
     speaker_id: Mapped[int | None] = mapped_column(ForeignKey("speakers.id"), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    # Cover art found next to the episodes (e.g. cover.jpg), relative to MEDIA_ROOT.
+    cover_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     speaker: Mapped["Speaker | None"] = relationship(back_populates="series")
     items: Mapped[list["Item"]] = relationship(back_populates="series", order_by="Item.index_no")
 
