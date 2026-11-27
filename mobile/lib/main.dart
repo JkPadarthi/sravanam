@@ -14,18 +14,42 @@ import 'theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Must run before any AudioPlayer is created: this is what puts playback in
-  // the media notification and behind the lock-screen controls.
-  await JustAudioBackground.init(
-    androidNotificationChannelId: Config.audioChannelId,
-    androidNotificationChannelName: Config.audioChannelName,
-    androidNotificationOngoing: true,
-    androidStopForegroundOnPause: true,
-  );
-
   final state = AppState();
+
+  // Paint first, always. The first build awaited JustAudioBackground.init()
+  // before runApp(); on Android the media service was never declared in the
+  // manifest, so that call never returned and the app sat on a blank window
+  // forever. Anything that talks to a platform service is now strictly an
+  // enhancement: if it fails or hangs, the UI is already on screen.
   runApp(SravanamApp(state: state));
+
+  unawaited(_startPlaybackService());
   unawaited(state.boot());
+}
+
+/// Brings up the background media service (notification + lock-screen controls).
+/// Failure costs the notification, not the app.
+Future<void> _startPlaybackService() async {
+  try {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: Config.audioChannelId,
+      androidNotificationChannelName: Config.audioChannelName,
+      androidNotificationOngoing: true,
+      // Keeping the service in the foreground through a pause is what the
+      // plugin README recommends on Android 12+, where restarting a foreground
+      // service from the background throws ForegroundServiceStartNotAllowed.
+      androidStopForegroundOnPause: false,
+    ).timeout(const Duration(seconds: 12));
+  } on TimeoutException {
+    debugPrint(
+      'audio_service: init timed out — playback continues in-app without a '
+      'media notification. Check that AudioService + MediaButtonReceiver are '
+      'declared in AndroidManifest.xml and that MainActivity extends '
+      'AudioServiceActivity.',
+    );
+  } on Exception catch (e) {
+    debugPrint('audio_service: init failed ($e) — playback continues in-app.');
+  }
 }
 
 class SravanamApp extends StatelessWidget {

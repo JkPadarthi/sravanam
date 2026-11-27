@@ -15,7 +15,7 @@ class Config {
 
   /// Shown in Settings → About. Kept in step with `pubspec.yaml` by hand; the
   /// build script refuses to ship an APK whose versionName disagrees.
-  static const String version = '1.0.1';
+  static const String version = '1.0.2';
 
   /// Android notification channel for background playback.
   static const String audioChannelId = 'com.jkpadarthi.sravanam.channel.audio';

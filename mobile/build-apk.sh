@@ -28,7 +28,10 @@ if [ "$MODE" = "--debug" ]; then
   OUT_NAME="app-arm64-v8a-debug.apk"
   LOCAL="sravanam-debug-arm64.apk"
 else
-  FLAGS="--release --split-per-abi"
+  # --no-shrink: R8 renaming hid the very facts we needed while debugging the
+  # blank screen (was MainActivity really extending AudioServiceActivity?), and
+  # shrinking saves almost nothing on an app this small. Keep the dex readable.
+  FLAGS="--release --no-shrink --split-per-abi"
   OUT_NAME="app-arm64-v8a-release.apk"
   LOCAL="sravanam-arm64.apk"
 fi
