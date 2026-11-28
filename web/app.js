@@ -748,11 +748,12 @@ function togglePlay(forcePlay) {
 }
 function skip(delta) {
   if (!P.item || !isFinite(audio.duration)) return;
+  if (delta < 0) P.rewound = true;
   audio.currentTime = Math.min(Math.max(0, audio.currentTime + delta), audio.duration - 0.5);
 }
 function playNext() { if (P.idx >= 0 && P.idx < P.queue.length - 1) loadItem(P.queue[P.idx + 1].id); }
 function playPrev() {
-  if (audio.currentTime > 5 || P.idx <= 0) { audio.currentTime = 0; return; }
+  if (audio.currentTime > 5 || P.idx <= 0) { P.rewound = true; audio.currentTime = 0; saveProgress(true); return; }
   loadItem(P.queue[P.idx - 1].id);
 }
 
@@ -761,13 +762,24 @@ function saveProgress(force = false) {
   const pos = audio.currentTime;
   if (!pos || pos < 5) return;
   if (!force && Math.abs(pos - P.lastSaved) < 15) return;
-  P.lastSaved = pos;
   const it = P.item;
+  // A paused tab holds an old playhead. If another device has listened further,
+  // writing this one would erase that listening — the server refuses it anyway,
+  // but a tab should not even ask.
+  const known = (state.progress.get(it.id) || {}).position_s || 0;
+  const rewound = P.rewound === true;
+  P.rewound = false;
+  P.lastSaved = pos;
+  if (!rewound && known - pos > 60) return;
   state.progress.set(it.id, {
     item_id: it.id, position_s: pos, updated_at: new Date().toISOString(),
     item: it, series_title: P.series ? P.series.title : "",
   });
-  api(`/progress/${it.id}`, { method: "PUT", json: { position_s: Math.round(pos) }, keepalive: true });
+  api(`/progress/${it.id}`, {
+    method: "PUT",
+    json: { position_s: Math.round(pos), rewind: rewound },
+    keepalive: true,
+  });
 }
 
 function updateTime(cur, dur) {
@@ -932,7 +944,11 @@ seek.addEventListener("input", () => {
 });
 seek.addEventListener("change", () => {
   P.dragging = false;
-  if (isFinite(audio.duration)) audio.currentTime = (seek.value / 1000) * audio.duration;
+  if (isFinite(audio.duration)) {
+    const target = (seek.value / 1000) * audio.duration;
+    if (target < audio.currentTime - 60) P.rewound = true;
+    audio.currentTime = target;
+  }
   saveProgress(true);
 });
 
