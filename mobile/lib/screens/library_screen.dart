@@ -67,6 +67,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   static String _sortLabel(S s, LibrarySort sort) => switch (sort) {
+    LibrarySort.traditional => s('sortTraditional'),
     LibrarySort.az => s('sortAz'),
     LibrarySort.episodes => s('sortEpisodes'),
     LibrarySort.duration => s('sortDuration'),

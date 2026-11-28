@@ -65,6 +65,22 @@ void main() {
       ]);
     });
 
+    test('traditional order follows the epic, not the alphabet', () {
+      final epic = [
+        _series(id: 1, title: 'Shanti Parvam', episodes: 16),
+        _series(id: 2, title: 'Adi Parvam', episodes: 49),
+        _series(id: 3, title: 'Sabha Parvam', episodes: 8),
+      ];
+      final order = LibraryView.apply(
+        series: epic,
+        query: '',
+        filter: '',
+        sort: LibrarySort.traditional,
+        latest: const {},
+      ).map((s) => s.title);
+      expect(order, ['Adi Parvam', 'Sabha Parvam', 'Shanti Parvam']);
+    });
+
     test('most episodes first, title as the tie-break', () {
       expect(run(sort: LibrarySort.episodes).map((s) => s.itemCount), [49, 42, 8, 7]);
     });

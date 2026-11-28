@@ -29,9 +29,10 @@ Future<void> playItem(
     // — a different transport for the same bytes — and say exactly what both
     // attempts said. Guessing twice already cost this project two builds.
     try {
-      await state.playback.openViaSignedLink(
+      await state.playback.openSeriesViaSignedLinks(
         series: series,
-        item: items[index.clamp(0, items.length - 1)],
+        items: items,
+        index: index.clamp(0, items.length - 1),
         startAt: startAt,
       );
       if (context.mounted) {

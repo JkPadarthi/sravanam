@@ -75,6 +75,14 @@ class PlaybackService extends ChangeNotifier {
   String? _lastLoadFailure;
   String? get lastLoadFailure => _lastLoadFailure;
 
+  /// True when the loaded queue is the series itself, not a single episode —
+  /// only then can "you have finished this series" be true.
+  bool _fullSeries = false;
+
+  /// Items already reported finished, so the 10 s heartbeat cannot fire the same
+  /// DELETE over and over after a chapter ends.
+  final Set<int> _reportedFinished = {};
+
   List<Item> get queue => List.unmodifiable(_queue);
 
   Series? get series => _series;
@@ -167,8 +175,14 @@ class PlaybackService extends ChangeNotifier {
     if (item != null) {
       unawaited(onFinished(item.id));
     }
-    final atEnd = _queue.isEmpty || _index >= _queue.length - 1;
-    if (atEnd) onNotice?.call('seriesDone', null);
+    // Only a complete series queue can be "finished". A single-episode queue
+    // (offline download, or a fallback load) reaching its end is just a chapter
+    // ending.
+    final atEnd = _queue.isNotEmpty && _index >= _queue.length - 1;
+    if (atEnd && _fullSeries) onNotice?.call('seriesDone', null);
+    // Stop the heartbeat re-reporting the same finished chapter every 10 s.
+    _lastPosition = Duration.zero;
+    _lastDuration = null;
     if (_sleepMode == SleepMode.endOfEpisode) {
       unawaited(player.pause());
       _clearSleep();
@@ -221,6 +235,8 @@ class PlaybackService extends ChangeNotifier {
     _lastDuration = null;
     _userSkipped = false;
     _lastError = null;
+    _fullSeries = items.length >= series.itemCount;
+    _reportedFinished.clear();
 
     // Defensive: a resume point within 20 s of the end would seek to silence.
     final selected = items[_index];
@@ -260,32 +276,53 @@ class PlaybackService extends ChangeNotifier {
     await openSeries(series: series, items: [item], index: 0, startAt: startAt);
   }
 
-  /// Fallback transport: same episode, no Authorization header, a signed link
-  /// instead. The server signs these for browsers whose <audio> cannot send
-  /// headers; ExoPlayer accepts them identically, so this isolates "the header
-  /// was refused" from "the audio is unreachable".
-  Future<void> openViaSignedLink({
+  /// Fallback transport: the same series, but every chapter fetched by a
+  /// short-lived signed link instead of the Authorization header.
+  ///
+  /// The server signs these for browsers whose <audio> cannot send headers, and
+  /// ExoPlayer accepts them identically. Crucially this loads the WHOLE queue —
+  /// an earlier single-item version broke auto-advance and made the app claim
+  /// the series was finished after one chapter.
+  Future<void> openSeriesViaSignedLinks({
     required Series series,
-    required Item item,
+    required List<Item> items,
+    required int index,
     double startAt = 0,
   }) async {
-    final uri = await api.signedMediaUri(item.id);
+    if (items.isEmpty) return;
+    final uris = await Future.wait(
+      items.map((it) => api.signedMediaUri(it.id)),
+    );
+
     _series = series;
-    _queue = [item];
-    _index = 0;
+    _queue = items;
+    _index = index.clamp(0, items.length - 1);
+    _fullSeries = items.length >= series.itemCount;
     _lastPosition = Duration.zero;
     _lastDuration = null;
     _userSkipped = false;
+    _reportedFinished.clear();
+
+    final selected = items[_index];
+    final effectiveStart =
+        (startAt > 1 && (selected.durationS <= 0 || startAt < selected.durationS - 20))
+        ? startAt
+        : 0.0;
+
     _loading = true;
     try {
       await player.setAudioSources(
-        [AudioSource.uri(uri, tag: '${item.id}')],
-        initialPosition: startAt > 1
-            ? Duration(milliseconds: (startAt * 1000).round())
+        [
+          for (var i = 0; i < items.length; i++)
+            AudioSource.uri(uris[i], tag: '${items[i].id}'),
+        ],
+        initialIndex: _index,
+        initialPosition: effectiveStart > 1
+            ? Duration(milliseconds: (effectiveStart * 1000).round())
             : null,
       );
     } on Exception catch (e) {
-      _lastLoadFailure = 'signed link: $e';
+      _lastLoadFailure = 'signed links: $e';
       _notify();
       rethrow;
     } finally {
@@ -408,8 +445,9 @@ class PlaybackService extends ChangeNotifier {
     if (item == null) return;
     final pos = player.position.inMilliseconds / 1000.0;
     if (pos <= 0) return;
-    if (_completedNaturally()) {
+    if (_completedNaturally() && !_reportedFinished.contains(item.id)) {
       // Finished for real — drop the resume row instead of parking at 99 %.
+      _reportedFinished.add(item.id);
       unawaited(onFinished(item.id));
       return;
     }

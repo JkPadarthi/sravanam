@@ -53,8 +53,8 @@ class AppState extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.dark;
   Lang lang = Lang.en;
 
-  /// Library ordering, remembered across launches.
-  LibrarySort librarySort = LibrarySort.az;
+  /// Library ordering, remembered across launches. Traditional by default.
+  LibrarySort librarySort = LibrarySort.traditional;
 
   List<Series> series = const [];
   List<Resume> resume = const [];
@@ -357,7 +357,7 @@ class AppState extends ChangeNotifier {
     for (final s in LibrarySort.values) {
       if (s.name == raw) return s;
     }
-    return LibrarySort.az;
+    return LibrarySort.traditional;
   }
 
   static ThemeMode _themeFrom(String? raw) {

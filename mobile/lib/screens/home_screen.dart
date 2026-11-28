@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../actions.dart';
 import '../config.dart';
+import '../library_view.dart';
 import '../models.dart';
 import '../scope.dart';
 import '../series_card.dart';
@@ -19,6 +20,14 @@ class HomeScreen extends StatelessWidget {
     final state = AppScope.of(context);
     final p = Pal.of(context);
     final s = context.s;
+
+    final ordered = LibraryView.apply(
+      series: state.series,
+      query: '',
+      filter: '',
+      sort: LibrarySort.traditional,
+      latest: const {},
+    );
 
     final greeting = state.user?.name.isNotEmpty == true
         ? state.user!.name.split(' ').first
@@ -129,7 +138,7 @@ class HomeScreen extends StatelessWidget {
                   childAspectRatio: 0.68,
                 ),
                 delegate: SliverChildBuilderDelegate((context, index) {
-                  final series = state.series[index];
+                  final series = ordered[index];
                   return SeriesCard(
                     series: series,
                     baseUrl: state.baseUrl,
@@ -139,7 +148,7 @@ class HomeScreen extends StatelessWidget {
                       ),
                     ),
                   );
-                }, childCount: state.series.length),
+                }, childCount: ordered.length),
               ),
             ),
         ],

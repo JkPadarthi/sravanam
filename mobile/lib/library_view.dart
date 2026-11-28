@@ -1,8 +1,17 @@
+import 'epic_order.dart';
 import 'models.dart';
 
 /// How the library is ordered. Everything is derived from fields the API
 /// already returns — no extra requests.
-enum LibrarySort { az, episodes, duration, recent }
+enum LibrarySort {
+  /// Recitation order: parvas and kandas as the texts have them. The default,
+  /// because A–Z turns a Mahabharatam into alphabet soup.
+  traditional,
+  az,
+  episodes,
+  duration,
+  recent,
+}
 
 /// A filter sentinel: a real category is never named this.
 const String kInProgressFilter = '_progress';
@@ -59,6 +68,19 @@ class LibraryView {
         a.title.toLowerCase().compareTo(b.title.toLowerCase());
 
     switch (sort) {
+      case LibrarySort.traditional:
+        // Category first (in catalogue order), then the epic's own sequence.
+        final categoryOrder = <String, int>{};
+        var next = 0;
+        for (final s in series) {
+          categoryOrder.putIfAbsent(s.category, () => next++);
+        }
+        filtered.sort((a, b) {
+          final ca = categoryOrder[a.category] ?? 999;
+          final cb = categoryOrder[b.category] ?? 999;
+          if (ca != cb) return ca.compareTo(cb);
+          return compareEpic(a.category, a.title, b.category, b.title);
+        });
       case LibrarySort.az:
         filtered.sort(byTitle);
       case LibrarySort.episodes:
