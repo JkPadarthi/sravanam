@@ -167,9 +167,11 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  /// Restores the last queue into the player, loaded but paused. A restore that
-  /// fails (offline, chapter gone) is silently skipped: opening the library is
-  /// never blocked by it.
+  /// Restores the last queue into the player, loaded but paused.
+  ///
+  /// NOT run automatically at boot any more: loading a queue on launch could
+  /// write the snapshot's old position over newer listening. The snapshot is
+  /// still recorded, so this is available for a future "Resume last session" tap.
   Future<void> restoreLastQueue() async {
     final raw = _prefs?.getString(_kQueue);
     if (raw == null || raw.isEmpty) return;
@@ -226,7 +228,6 @@ class AppState extends ChangeNotifier {
         user = await api.me();
         await persistUser();
         await loadLibrary();
-        unawaited(restoreLastQueue());
       } on ApiException catch (e) {
         if (e.unauthorized) {
           await signOut();
@@ -364,7 +365,11 @@ class AppState extends ChangeNotifier {
 
   // --------------------------------------------------------------- progress
 
-  Future<void> _saveProgress(int itemId, double positionS) async {
+  Future<void> _saveProgress(int itemId, double positionS, [bool rewind = false]) async {
+    // Never let a stale local write pull the shown position backwards: the UI
+    // reads these numbers and a jump backwards looks like lost listening.
+    final known = _positions[itemId];
+    if (!rewind && known != null && positionS < known - 60) return;
     _positions[itemId] = positionS;
     final existing = resume.where((r) => r.itemId == itemId).toList();
     final detail = _detailForItem(itemId);
@@ -392,7 +397,7 @@ class AppState extends ChangeNotifier {
     }
     unawaited(_persistQueueSnapshot());
     try {
-      await api.putProgress(itemId, positionS);
+      await api.putProgress(itemId, positionS, rewind: rewind);
     } on ApiException {
       // Offline listening is legitimate: the position stays local and the next
       // successful save carries it back.

@@ -256,6 +256,7 @@ class Api {
     int itemId,
     double positionS, {
     bool finished = false,
+    bool rewind = false,
   }) async {
     await _send(
       'PUT',
@@ -263,6 +264,7 @@ class Api {
       body: {
         'position_s': positionS.isNegative ? 0 : positionS,
         'finished': finished,
+        'rewind': rewind,
       },
     );
   }

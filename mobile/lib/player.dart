@@ -35,8 +35,11 @@ class PlaybackService extends ChangeNotifier {
   final Api api;
   final DownloadStore downloads;
 
-  /// Called every few seconds while playing, and on pause/seek.
-  final Future<void> Function(int itemId, double positionS) onSaveProgress;
+  /// Called every few seconds while playing, and on pause/seek. [rewind] is true
+  /// only when the listener deliberately moved backwards, so the server can
+  /// reject a stale writer without ever blocking a real seek.
+  final Future<void> Function(int itemId, double positionS, bool rewind)
+  onSaveProgress;
 
   /// Called when an episode has been played to the end.
   final Future<void> Function(int itemId) onFinished;
@@ -74,6 +77,7 @@ class PlaybackService extends ChangeNotifier {
   Duration _lastPosition = Duration.zero;
   Duration? _lastDuration;
   bool _loading = false;
+  bool _wasPlaying = false;
   bool _userSkipped = false;
   String? _lastError;
   Duration? _sleepTotal;
@@ -188,9 +192,13 @@ class PlaybackService extends ChangeNotifier {
         if (state.processingState == ProcessingState.completed) {
           _onQueueCompleted();
         }
-        if (!state.playing) {
+        // Save on the playing → not-playing edge only. Saving on every
+        // not-playing event wrote stale positions while the stream was still
+        // buffering.
+        if (_wasPlaying && !state.playing) {
           _saveNow();
         }
+        _wasPlaying = state.playing;
         _notify();
       }),
       p.speedStream.listen((_) => _notify()),
@@ -405,6 +413,7 @@ class PlaybackService extends ChangeNotifier {
     // Standard podcast behaviour: a tap restarts the episode, two taps go back.
     if (player.position > const Duration(seconds: 4)) {
       await player.seek(Duration.zero);
+      _saveNow(rewind: true);
       return;
     }
     if (_index - 1 >= 0) {
@@ -423,13 +432,14 @@ class PlaybackService extends ChangeNotifier {
     if (target < Duration.zero) target = Duration.zero;
     if (duration != null && target > duration) target = duration;
     await player.seek(target);
-    _saveNow();
+    _saveNow(rewind: seconds < 0);
   }
 
   Future<void> seekTo(Duration position) async {
     if (_engine == null) return;
+    final rewound = position < player.position - const Duration(seconds: 60);
     await player.seek(position);
-    _saveNow();
+    _saveNow(rewind: rewound);
   }
 
   Future<void> setSpeed(double value) async {
@@ -492,7 +502,7 @@ class PlaybackService extends ChangeNotifier {
 
   // ------------------------------------------------------------------ saving
 
-  void _saveNow() {
+  void _saveNow({bool rewind = false}) {
     final item = current;
     if (item == null) return;
     final pos = (_engine?.position.inMilliseconds ?? 0) / 1000.0;
@@ -502,7 +512,7 @@ class PlaybackService extends ChangeNotifier {
       unawaited(onFinished(item.id));
       return;
     }
-    unawaited(onSaveProgress(item.id, pos));
+    unawaited(onSaveProgress(item.id, pos, rewind));
   }
 
   /// True only when the current item has genuinely run to its end.

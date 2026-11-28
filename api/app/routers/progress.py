@@ -12,6 +12,9 @@ router = APIRouter(prefix="/progress", tags=["progress"])
 # usually silence.
 END_TOLERANCE_S = 20.0
 MIN_FINISHABLE_S = 60.0
+# A write this far behind the stored position is treated as a stale writer unless
+# the client says it is a deliberate rewind.
+REWIND_GUARD_S = 60.0
 
 
 def _reached_end(duration_s: float, position_s: float) -> bool:
@@ -58,6 +61,21 @@ def set_progress(
         raise HTTPException(404, "Item not found")
     finished = body.finished or _reached_end(item.duration_s, body.position_s)
     row = db.get(models.Progress, (user.id, item_id))
+    if (
+        row is not None
+        and not body.rewind
+        and not finished
+        and row.position_s - body.position_s > REWIND_GUARD_S
+    ):
+        # Someone with an older playhead tried to write over newer listening.
+        # Keep the further position and say so, so a buggy writer is visible
+        # instead of silently eating an evening's listening.
+        return {
+            "ok": True,
+            "finished": row.finished,
+            "kept": round(row.position_s, 1),
+            "ignored": round(body.position_s, 1),
+        }
     if row:
         row.position_s = body.position_s
         row.finished = finished

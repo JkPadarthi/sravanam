@@ -64,6 +64,10 @@ class ProgressIn(BaseModel):
     # The client may assert completion; the server also derives it from the
     # position, so a client that never sends this still records finished chapters.
     finished: bool = False
+    # Set only for a deliberate seek backwards. Without it, a writer holding a
+    # stale position (an old browser tab, a second device, a restored queue)
+    # cannot overwrite real listening with an older number.
+    rewind: bool = False
 
 
 class ProgressOut(BaseModel):
