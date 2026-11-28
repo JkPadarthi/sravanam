@@ -157,6 +157,12 @@ class Resume {
     return (positionS / item.durationS).clamp(0.0, 1.0);
   }
 
+  /// A position within 20 s of the end is a finished chapter, not a resume
+  /// point. The web client records exactly `duration` when a chapter ends, so
+  /// these exist in the database — and resuming one plays silence.
+  bool get finished =>
+      item.durationS > 0 && positionS >= item.durationS - 20;
+
   factory Resume.fromJson(Map<String, dynamic> j) => Resume(
     itemId: _ii(j['item_id']),
     positionS: _dd(j['position_s']),

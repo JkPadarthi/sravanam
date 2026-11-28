@@ -70,11 +70,13 @@ class AppState extends ChangeNotifier {
 
   SeriesDetail? detailOf(int seriesId) => _details[seriesId];
 
+  /// Where to resume `itemId`, or 0 if it has not been started — or has already
+  /// been finished, in which case starting there would play silence.
   double positionOf(int itemId) {
     final local = _positions[itemId];
     if (local != null) return local;
     for (final r in resume) {
-      if (r.itemId == itemId) return r.positionS;
+      if (r.itemId == itemId) return r.finished ? 0 : r.positionS;
     }
     return 0;
   }

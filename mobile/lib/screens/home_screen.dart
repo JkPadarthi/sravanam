@@ -100,7 +100,7 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
 
-          if (state.resume.isNotEmpty) ...[
+          if (state.resume.any((r) => !r.finished)) ...[
             SliverToBoxAdapter(child: SectionTitle(s('continueListening'))),
             SliverToBoxAdapter(child: _ResumeRail(items: state.resume)),
           ],

@@ -128,6 +128,26 @@ void main() {
       ]);
     });
 
+    test('a finished chapter does not put its series in progress', () {
+      final finished = Resume(
+        itemId: 21,
+        positionS: 8054,
+        updatedAt: DateTime(2026, 11, 28),
+        item: Item(
+          id: 21,
+          seriesId: 1,
+          title: 'Bala Kanda — 2',
+          indexNo: 2,
+          durationS: 8054,
+          sizeBytes: 1,
+        ),
+        seriesTitle: 'Bala Kanda',
+      );
+      final latest = LibraryView.latestPerSeries([finished]);
+      expect(latest, isEmpty);
+      expect(run(filter: kInProgressFilter, resume: [finished]), isEmpty);
+    });
+
     test('latestPerSeries keeps the most recent row only', () {
       final resume = [
         _resume(21, 1, 'newer', DateTime(2026, 11, 28)),

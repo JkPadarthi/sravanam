@@ -82,6 +82,29 @@ void main() {
     expect(resume.updatedAt.isUtc, isFalse);
   });
 
+  test('Resume.finished recognises a chapter played to the end', () {
+    Resume at(double position, double duration) => Resume(
+      itemId: 1,
+      positionS: position,
+      updatedAt: DateTime.utc(2026, 11, 28),
+      item: Item(
+        id: 1,
+        seriesId: 1,
+        title: 'Bala Kanda — 2',
+        indexNo: 2,
+        durationS: duration,
+        sizeBytes: 1,
+      ),
+      seriesTitle: 'Bala Kanda',
+    );
+
+    // The web client stores exactly `duration` when a chapter ends.
+    expect(at(8054, 8054).finished, isTrue);
+    expect(at(8040, 8054).finished, isTrue); // within the 20 s tail
+    expect(at(36, 8054).finished, isFalse);
+    expect(at(0, 0).finished, isFalse); // unknown duration is not "finished"
+  });
+
   test('MyRequest parses a request row, including a null resolver', () {
     final request = MyRequest.fromJson({
       'id': 2,

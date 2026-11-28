@@ -211,13 +211,22 @@ class PlaybackService extends ChangeNotifier {
     _userSkipped = false;
     _lastError = null;
 
+    // Defensive: a resume point within 20 s of the end would seek to silence.
+    final selected = items[_index];
+    final effectiveStart = (startAt > 1 &&
+            (selected.durationS <= 0 || startAt < selected.durationS - 20))
+        ? startAt
+        : 0.0;
+
     final sources = items.map(_sourceFor).toList(growable: false);
     _loading = true;
     try {
       await player.setAudioSources(
         sources,
         initialIndex: _index,
-        initialPosition: startAt > 1 ? Duration(milliseconds: (startAt * 1000).round()) : null,
+        initialPosition: effectiveStart > 1
+            ? Duration(milliseconds: (effectiveStart * 1000).round())
+            : null,
       );
     } on Exception catch (e) {
       _lastLoadFailure = 'header request: $e';

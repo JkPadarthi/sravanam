@@ -28,6 +28,7 @@ class LibraryView {
   static Map<int, Resume> latestPerSeries(List<Resume> resume) {
     final out = <int, Resume>{};
     for (final r in resume) {
+      if (r.finished) continue; // played to the end: nothing to continue
       out.putIfAbsent(r.item.seriesId, () => r);
     }
     return out;
