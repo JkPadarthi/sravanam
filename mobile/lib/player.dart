@@ -2,10 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 
 import 'api.dart';
-import 'config.dart';
 import 'downloads.dart';
 import 'models.dart';
 
@@ -35,7 +33,10 @@ class PlaybackService extends ChangeNotifier {
   /// Called when an episode has been played to the end.
   final Future<void> Function(int itemId) onFinished;
 
-  final AudioPlayer player = AudioPlayer();
+  /// Created on first use. Nothing in the app touches the audio engine until a
+  /// listener presses play, so a slow or broken platform layer cannot affect
+  /// start-up.
+  late final AudioPlayer player = AudioPlayer();
 
   List<Item> _queue = const [];
   Series? _series;
@@ -154,23 +155,17 @@ class PlaybackService extends ChangeNotifier {
     }
   }
 
-  MediaItem _tag(Item item) => MediaItem(
-    id: '${item.id}',
-    title: item.title,
-    album: _series?.title ?? Config.appName,
-    artist: _series?.speaker.isNotEmpty == true ? _series!.speaker : Config.appName,
-    artUri: _series?.coverUri(api.baseUrl),
-  );
-
   AudioSource _sourceFor(Item item) {
     final local = downloads.pathOf(item.id);
+    // The tag is just the item id now — it used to be a MediaItem for the
+    // background notification, and that layer is gone until it can be trusted.
     if (local != null) {
-      return AudioSource.file(local, tag: _tag(item));
+      return AudioSource.file(local, tag: '${item.id}');
     }
     return AudioSource.uri(
       api.streamUri(item.id),
       headers: api.mediaHeaders,
-      tag: _tag(item),
+      tag: '${item.id}',
     );
   }
 

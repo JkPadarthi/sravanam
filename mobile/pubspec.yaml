@@ -1,7 +1,7 @@
 name: sravanam
 description: "Sravanam — free, ad-free Telugu pravachanam listening."
 publish_to: 'none'
-version: 1.0.4+5
+version: 1.0.5+6
 
 environment:
   sdk: ^3.14.0
@@ -21,9 +21,11 @@ dependencies:
   # header (browsers' <audio> cannot), which is why the app can talk to
   # /media/{id}/stream directly instead of using the ?token= fallback.
   just_audio: ^0.10.6
-  # Lock-screen / notification controls + background playback. Requires the
-  # JustAudioBackground.init() call in main() before any player is created.
-  just_audio_background: ^0.0.1-beta.17
+  # NOTE: just_audio_background (and the audio_service engine under it) is
+  # deliberately absent. With audio_service 0.18.19 the media service failed to
+  # come up on device and every setAudioSources() aborted with "playback could
+  # not start". Playback in-app comes first; background/lock-screen controls
+  # come back once that failure can be read from a device log instead of guessed.
 
 dev_dependencies:
   flutter_test:

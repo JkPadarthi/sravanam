@@ -1,13 +1,10 @@
 package com.jkpadarthi.sravanam
 
-import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.android.FlutterActivity
 
 /**
- * Must extend AudioServiceActivity, not FlutterActivity.
- *
- * audio_service runs the media session in a second Flutter engine hosted by
- * com.ryanheise.audioservice.AudioService. AudioServiceActivity is what hands
- * this activity that shared engine; with a plain FlutterActivity the service
- * never connects and JustAudioBackground.init() never completes.
+ * Plain FlutterActivity. This extended audio_service's AudioServiceActivity
+ * while the background media service was wired up; that layer is removed for
+ * now (see pubspec.yaml), so the host activity goes back to the default.
  */
-class MainActivity : AudioServiceActivity()
+class MainActivity : FlutterActivity()
