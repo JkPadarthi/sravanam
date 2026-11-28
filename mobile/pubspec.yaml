@@ -17,21 +17,8 @@ dependencies:
   http: ^1.6.0
   shared_preferences: ^2.5.6
   path_provider: ^2.1.6
-  # Playback: just_audio streams Range requests and can send the Authorization
-  # header (browsers' <audio> cannot), which is why the app can talk to
-  # /media/{id}/stream directly instead of using the ?token= fallback.
-  just_audio: ^0.10.6
-  # Explicitly used: the app activates a music audio session before playing.
-  # Without an active session Android can refuse audio focus and the player
-  # advances silently — which is exactly "no error, no sound".
-  audio_session: ^0.2.4
-  # NOTE: just_audio_background is deliberately absent. It is a thin wrapper
-  # over audio_service that swaps the global JustAudioPlatform and requires the
-  # single AudioPlayer to be created after its init; any player created first
-  # silently gets a no-op handler ("init OK, duration 0, no notification").
-  # It also forbids a second player. The media session is rebuilt directly on
-  # audio_service (BaseAudioHandler) in 1.3.0; until then playback stays on the
-  # plain engine that is known to work.
+  # No Dart audio package: playback is Media3 in android/ (PlaybackService), and
+  # a second engine would compete with it for audio focus.
   # Opens the privacy policy and data-deletion pages, which Google Play requires
   # to be reachable.
   url_launcher: ^6.3.2
@@ -43,11 +30,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-
-  assets:
-    # A 1.2 s tone used by Settings → Playback diagnostics to prove the player
-    # and decoder work without touching the network.
-    - assets/audio/tone.wav
 
   # Bundled, not fetched: a free app should not phone a font CDN to render text,
   # and the Telugu screens must look right on first launch with no network.

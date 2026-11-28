@@ -70,7 +70,7 @@ class Api {
     if (token != null) 'Authorization': 'Bearer $token',
   };
 
-  /// Headers a media request needs. `just_audio` can send these; a browser's
+  /// Headers a media request needs. ExoPlayer can send these; a browser's
   /// `<audio>` element cannot, which is why the web client still uses `?token=`.
   ///
   /// The User-Agent matters: this host is behind Cloudflare, whose bot

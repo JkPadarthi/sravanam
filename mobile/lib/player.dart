@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -141,11 +142,21 @@ class PlaybackService extends ChangeNotifier {
 
   // ------------------------------------------------------------- queue loading
 
+  /// A downloaded chapter plays from disk. The store only indexes a file after
+  /// its `.part` has been renamed, and the existence check covers a file
+  /// removed since; anything else falls back to the network stream. The
+  /// Authorization header rides along unused — FileDataSource never sends it.
+  String? _localUri(int itemId) {
+    final path = downloads.pathOf(itemId);
+    if (path == null || !File(path).existsSync()) return null;
+    return Uri.file(path).toString();
+  }
+
   Map<String, Object?> _payload(Item item, {String? url}) {
     final art = _series?.coverUri(Config.apiBase)?.toString();
     return {
       'id': '${item.id}',
-      'url': url ?? api.streamUri(item.id).toString(),
+      'url': _localUri(item.id) ?? url ?? api.streamUri(item.id).toString(),
       'title': item.title,
       'album': _series?.title ?? Config.appName,
       'artist': _series?.speaker ?? '',
@@ -286,6 +297,13 @@ class PlaybackService extends ChangeNotifier {
     _notify();
   }
 
+  /// Can Media3 open [itemId] the way playback would (disk first, then the
+  /// stream with the same headers)? Leaves the real queue alone.
+  Future<String> probe(int itemId) => _native.probe(
+    url: _localUri(itemId) ?? api.streamUri(itemId).toString(),
+    headers: api.mediaHeaders,
+  );
+
   // -------------------------------------------------------------- sleep timer
 
   /// Fires once, after [duration]. No per-second tick: a countdown would notify
@@ -340,8 +358,9 @@ class PlaybackService extends ChangeNotifier {
 
     // ExoPlayer advances the playlist itself. An index change means the previous
     // chapter ended — but only count it as finished if it actually ran to its
-    // end, never on a skip.
-    if (snap.index != _index && snap.index < _queue.length) {
+    // end, never on a skip. A negative index means the native side does not
+    // know; keeping the last good one stops progress landing on chapter one.
+    if (snap.index >= 0 && snap.index != _index && snap.index < _queue.length) {
       final finishedNaturally = previous.duration != null &&
           previous.duration! >= const Duration(minutes: 1) &&
           previous.position >= previous.duration! - const Duration(seconds: 20);
