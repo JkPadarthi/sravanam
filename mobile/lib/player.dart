@@ -128,6 +128,26 @@ class PlaybackService extends ChangeNotifier {
   /// Playback diagnostics, because a phone has no console.
   String? get lastError => _lastError;
 
+  /// What the engine actually reports, in one line: position / duration / state.
+  /// A duration of 0 means the source never loaded — the difference between
+  /// "no audio because it is silent" and "no audio because nothing is playing".
+  String get diagnostics {
+    final e = _engine;
+    if (e == null) return 'no engine yet';
+    final dur = e.duration;
+    return '${_clock(e.position)} / ${dur == null ? 'unknown' : _clock(dur)}'
+        ' · ${e.processingState.name}';
+  }
+
+  static String _clock(Duration d) {
+    final h = d.inHours;
+    final m = d.inMinutes.remainder(60);
+    final s = d.inSeconds.remainder(60);
+    final mm = m.toString().padLeft(h > 0 ? 2 : 1, '0');
+    final ss = s.toString().padLeft(2, '0');
+    return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
+  }
+
   void clearError() {
     _lastError = null;
     _notify();

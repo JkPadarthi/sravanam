@@ -36,9 +36,6 @@ class AppState extends ChangeNotifier {
     );
     playback.addListener(notifyListeners);
     downloads.addListener(notifyListeners);
-    // Started immediately, but the engine never waits on it for more than its
-    // own timeout — a media session is an enhancement, not a prerequisite.
-    unawaited(_initBackground());
   }
 
   final Completer<void> _bgGate = Completer<void>();
@@ -48,6 +45,21 @@ class AppState extends ChangeNotifier {
 
   /// True when the lock screen / notification layer came up.
   bool backgroundSession = false;
+
+  /// Whether the media session is wanted at all. OFF by default: with the
+  /// session active just_audio_background owns the single AudioPlayer, and any
+  /// second player (the Settings tone test) or a failed handshake leaves the app
+  /// reporting "playing" with duration 0 and no audio. Playback comes first; the
+  /// lock screen is opt-in until it is proven on a device.
+  bool backgroundEnabled = false;
+
+  /// Persists the choice. Takes effect at the next launch, because the media
+  /// session must exist before the engine is created.
+  Future<void> setBackgroundEnabled(bool value) async {
+    backgroundEnabled = value;
+    await _prefs?.setBool(_kBackground, value);
+    notifyListeners();
+  }
 
   /// Why it did not, for Settings → Playback diagnostics.
   String? backgroundError;
@@ -120,6 +132,7 @@ class AppState extends ChangeNotifier {
   static const String _kLang = 'pref.lang';
   static const String _kLibSort = 'pref.libsort';
   static const String _kQueue = 'queue.snapshot';
+  static const String _kBackground = 'pref.background';
 
   late final Api api;
   final DownloadStore downloads = DownloadStore();
@@ -225,6 +238,13 @@ class AppState extends ChangeNotifier {
     themeMode = _themeFrom(prefs.getString(_kTheme));
     lang = prefs.getString(_kLang) == 'te' ? Lang.te : Lang.en;
     librarySort = _sortFrom(prefs.getString(_kLibSort));
+    backgroundEnabled = prefs.getBool(_kBackground) ?? false;
+    if (backgroundEnabled) {
+      unawaited(_initBackground());
+    } else if (!_bgGate.isCompleted) {
+      // Nothing waits on a session that was not asked for.
+      _bgGate.complete();
+    }
 
     await downloads.load();
 
