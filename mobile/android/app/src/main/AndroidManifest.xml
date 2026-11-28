@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Streaming, catalogue, progress sync. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- ExoPlayer reads the connectivity state to decide how much to buffer. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- Background playback: the media session keeps decoding with the screen off. -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>

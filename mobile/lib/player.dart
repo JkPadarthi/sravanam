@@ -60,6 +60,11 @@ class PlaybackService extends ChangeNotifier {
   List<StreamSubscription<dynamic>> _subs = const [];
   bool _disposed = false;
 
+  /// The exception text from the last failed load — shown in diagnostics so a
+  /// phone without a console can still report a real cause.
+  String? _lastLoadFailure;
+  String? get lastLoadFailure => _lastLoadFailure;
+
   List<Item> get queue => List.unmodifiable(_queue);
 
   Series? get series => _series;
@@ -193,6 +198,10 @@ class PlaybackService extends ChangeNotifier {
         initialIndex: _index,
         initialPosition: startAt > 1 ? Duration(milliseconds: (startAt * 1000).round()) : null,
       );
+    } on Exception catch (e) {
+      _lastLoadFailure = 'header request: $e';
+      _notify();
+      rethrow;
     } finally {
       _loading = false;
     }
@@ -207,6 +216,41 @@ class PlaybackService extends ChangeNotifier {
     double startAt = 0,
   }) async {
     await openSeries(series: series, items: [item], index: 0, startAt: startAt);
+  }
+
+  /// Fallback transport: same episode, no Authorization header, a signed link
+  /// instead. The server signs these for browsers whose <audio> cannot send
+  /// headers; ExoPlayer accepts them identically, so this isolates "the header
+  /// was refused" from "the audio is unreachable".
+  Future<void> openViaSignedLink({
+    required Series series,
+    required Item item,
+    double startAt = 0,
+  }) async {
+    final uri = await api.signedMediaUri(item.id);
+    _series = series;
+    _queue = [item];
+    _index = 0;
+    _lastPosition = Duration.zero;
+    _lastDuration = null;
+    _userSkipped = false;
+    _loading = true;
+    try {
+      await player.setAudioSources(
+        [AudioSource.uri(uri, tag: '${item.id}')],
+        initialPosition: startAt > 1
+            ? Duration(milliseconds: (startAt * 1000).round())
+            : null,
+      );
+    } on Exception catch (e) {
+      _lastLoadFailure = 'signed link: $e';
+      _notify();
+      rethrow;
+    } finally {
+      _loading = false;
+    }
+    _notify();
+    await player.play();
   }
 
   Future<void> playPause() async {

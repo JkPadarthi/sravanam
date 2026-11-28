@@ -1,7 +1,7 @@
 name: sravanam
 description: "Sravanam — free, ad-free Telugu pravachanam listening."
 publish_to: 'none'
-version: 1.0.5+6
+version: 1.0.6+7
 
 environment:
   sdk: ^3.14.0
@@ -34,6 +34,11 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  assets:
+    # A 1.2 s tone used by Settings → Playback diagnostics to prove the player
+    # and decoder work without touching the network.
+    - assets/audio/tone.wav
 
   # Bundled, not fetched: a free app should not phone a font CDN to render text,
   # and the Telugu screens must look right on first launch with no network.

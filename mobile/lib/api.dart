@@ -72,8 +72,21 @@ class Api {
 
   /// Headers a media request needs. `just_audio` can send these; a browser's
   /// `<audio>` element cannot, which is why the web client still uses `?token=`.
+  ///
+  /// The User-Agent matters: this host is behind Cloudflare, whose bot
+  /// heuristics treat a library's default agent (`ExoPlayerLib/1.5.1`) as a
+  /// crawler and answer with a challenge page instead of audio — which is
+  /// exactly the shape of the bug: the origin log shows no /media request at
+  /// all, while the app reports a source error. A browser agent is the
+  /// pragmatic, reversible fix; the request is still authenticated by the
+  /// bearer token, and the origin does not care who is asking.
+  static const String _mediaUserAgent =
+      'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
   Map<String, String> get mediaHeaders => {
     if (token != null) 'Authorization': 'Bearer $token',
+    'User-Agent': _mediaUserAgent,
   };
 
   Uri streamUri(int itemId) => _uri('/media/$itemId/stream');
@@ -81,6 +94,20 @@ class Api {
   /// Used for offline downloads: this is the audited endpoint, so the server
   /// records who took a copy of what (DESIGN §9 — light protection, real audit).
   Uri downloadUri(int itemId) => _uri('/media/$itemId/download');
+
+  /// Short-lived signed link for the same stream, no Authorization header.
+  ///
+  /// `GET /media/{id}/url` returns a relative path with `uid`, `exp` and `sig`
+  /// signed by the server. It exists for browsers whose <audio> cannot send
+  /// headers; the app uses it as a fallback when a header'd request is refused.
+  Future<Uri> signedMediaUri(int itemId) async {
+    final j = await _send('GET', '/media/$itemId/url');
+    final path = (j as Map<String, dynamic>)['stream'] as String?;
+    if (path == null || path.isEmpty) {
+      throw ApiException(500, 'The server did not return a signed stream link.');
+    }
+    return Uri.parse(path.startsWith('http') ? path : '$baseUrl$path');
+  }
 
   /// One-shot media reachability check for Settings → Playback diagnostics.
   /// Asks for the first 4 KB only, so it costs nothing on mobile data.

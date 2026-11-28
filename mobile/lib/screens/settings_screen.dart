@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
@@ -32,6 +35,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _probing = false;
       _probe = result;
     });
+  }
+
+  /// Plays a bundled tone through the same engine that plays episodes. If this
+  /// is silent, the problem is the device/decoder, not the network or the
+  /// server — the single most useful split when a phone has no console.
+  Future<void> _runToneTest() async {
+    setState(() {
+      _probing = true;
+      _probe = null;
+    });
+    final player = AudioPlayer();
+    try {
+      await player.setAsset('assets/audio/tone.wav');
+      await player.play();
+      await Future<void>.delayed(const Duration(milliseconds: 1400));
+      await player.stop();
+      if (!mounted) return;
+      setState(() => _probe = 'local audio OK — player and decoder work');
+    } on Exception catch (e) {
+      if (!mounted) return;
+      setState(() => _probe = 'local audio FAILED: $e');
+    } finally {
+      unawaited(player.dispose());
+      if (mounted) setState(() => _probing = false);
+    }
   }
 
   @override
@@ -241,6 +269,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'Last error: ${state.playback.lastError ?? 'none'}',
                   style: T.body(12, color: p.ink3, height: 1.4),
                 ),
+                Text(
+                  'Last load: ${state.playback.lastLoadFailure ?? 'ok'}',
+                  style: T.body(12, color: p.ink3, height: 1.4),
+                ),
                 if (_probe != null) ...[
                   const SizedBox(height: 6),
                   Text(
@@ -253,7 +285,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     OutlinedButton(
                       onPressed: _probing ? null : _runProbe,
-                      child: Text(_probing ? 'Checking…' : 'Run media check'),
+                      child: Text(_probing ? 'Checking…' : 'Media check'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: _probing ? null : _runToneTest,
+                      child: const Text('Test speaker'),
                     ),
                     const SizedBox(width: 10),
                     if (state.playback.lastError != null)

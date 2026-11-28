@@ -24,9 +24,31 @@ Future<void> playItem(
     if (context.mounted) await openPlayer(context);
   } on ApiException catch (e) {
     if (context.mounted) showSnack(context, e.friendly);
-  } on Exception {
-    if (context.mounted) showSnack(context, 'Could not start playback.');
+  } on Exception catch (first) {
+    // A header'd stream was refused. Retry the same episode over a signed link
+    // — a different transport for the same bytes — and say exactly what both
+    // attempts said. Guessing twice already cost this project two builds.
+    try {
+      await state.playback.openViaSignedLink(
+        series: series,
+        item: items[index.clamp(0, items.length - 1)],
+        startAt: startAt,
+      );
+      if (context.mounted) {
+        showSnack(context, 'Started with a signed link (header request refused).');
+        await openPlayer(context);
+      }
+    } on Exception catch (second) {
+      if (context.mounted) {
+        showSnack(context, 'Playback failed · ${_short(first)} · signed: ${_short(second)}');
+      }
+    }
   }
+}
+
+String _short(Object e) {
+  final text = e.toString().split('\n').join(' ').replaceAll('  ', ' ').trim();
+  return text.length > 130 ? '${text.substring(0, 130)}…' : text;
 }
 
 /// Resume a row from "Continue listening": needs the series list, which the
