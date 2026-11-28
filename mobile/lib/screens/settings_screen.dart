@@ -13,6 +13,27 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  String? _probe;
+  bool _probing = false;
+
+  /// Asks the server for the first 4 KB of whatever is playing (or episode 1).
+  /// This is how a phone without a console reports "can I reach the audio at
+  /// all" — a 206/200 here with the last playback error above it separates a
+  /// network problem from a player problem.
+  Future<void> _runProbe() async {
+    final state = AppScope.read(context);
+    setState(() {
+      _probing = true;
+      _probe = null;
+    });
+    final result = await state.api.probeMedia(state.playback.current?.id ?? 1);
+    if (!mounted) return;
+    setState(() {
+      _probing = false;
+      _probe = result;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -197,6 +218,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
             icon: const Icon(Icons.logout, size: 18),
             label: Text(s('signOut')),
+          ),
+
+          const SizedBox(height: 26),
+          _Label('Playback diagnostics'),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: p.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  Config.apiBase.replaceFirst(RegExp(r'^https?://'), ''),
+                  style: T.body(12.5, color: p.ink2),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Last error: ${state.playback.lastError ?? 'none'}',
+                  style: T.body(12, color: p.ink3, height: 1.4),
+                ),
+                if (_probe != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Media check: $_probe',
+                    style: T.body(12, color: p.ink2, height: 1.4),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    OutlinedButton(
+                      onPressed: _probing ? null : _runProbe,
+                      child: Text(_probing ? 'Checking…' : 'Run media check'),
+                    ),
+                    const SizedBox(width: 10),
+                    if (state.playback.lastError != null)
+                      TextButton(
+                        onPressed: state.playback.clearError,
+                        child: const Text('Clear'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
 
           const SizedBox(height: 26),

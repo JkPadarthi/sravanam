@@ -47,19 +47,17 @@ class _SeriesScreenState extends State<SeriesScreen> {
     }
   }
 
-  /// Where "Play" should start: the first episode that is not finished, or the
-  /// one already in progress.
-  int _firstUnheard(AppState state, SeriesDetail detail) {
-    var best = 0;
-    var bestPosition = -1.0;
+  /// Where the header button starts: the earliest chapter that has a resume
+  /// position, else chapter one.
+  ///
+  /// This used to pick whichever episode had the *largest* position, which
+  /// dropped the listener into the middle of a series. Listening is sequential:
+  /// first chapter still in progress wins.
+  int _resumeIndex(AppState state, SeriesDetail detail) {
     for (var i = 0; i < detail.items.length; i++) {
-      final position = state.positionOf(detail.items[i].id);
-      if (position > bestPosition) {
-        bestPosition = position;
-        best = i;
-      }
+      if (state.positionOf(detail.items[i].id) > 0) return i;
     }
-    return bestPosition > 0 ? best : 0;
+    return 0;
   }
 
   @override
@@ -102,9 +100,8 @@ class _SeriesScreenState extends State<SeriesScreen> {
                 itemCount: detail.items.length + 1,
                 itemBuilder: (context, index) {
                   if (index == 0) {
-                    final startIndex = _firstUnheard(state, detail);
-                    final startPosition =
-                        startIndex >= 0 && startIndex < detail.items.length
+                    final startIndex = _resumeIndex(state, detail);
+                    final startPosition = startIndex < detail.items.length
                         ? state.positionOf(detail.items[startIndex].id)
                         : 0.0;
                     return _Header(

@@ -122,9 +122,16 @@ class SeriesDetail {
 
   factory SeriesDetail.fromJson(Map<String, dynamic> j) => SeriesDetail(
     series: Series.fromJson(j['series'] as Map<String, dynamic>),
-    items: ((j['items'] as List<dynamic>?) ?? const [])
-        .map((e) => Item.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    // Chapter order is the app's contract with the listener: always sort by
+    // index_no, whatever order the server (or a cache) happened to hand back.
+    items:
+        ((j['items'] as List<dynamic>?) ?? const [])
+            .map((e) => Item.fromJson(e as Map<String, dynamic>))
+            .toList()
+          ..sort((a, b) {
+            final c = a.indexNo.compareTo(b.indexNo);
+            return c != 0 ? c : a.id.compareTo(b.id);
+          }),
   );
 }
 

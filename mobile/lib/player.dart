@@ -43,6 +43,15 @@ class PlaybackService extends ChangeNotifier {
 
   Timer? _saveTimer;
   Timer? _sleepTimer;
+
+  /// Last real position/duration seen for the current item. Completion is only
+  /// ever decided from these — never from whatever the player happens to report
+  /// the instant the index changes.
+  Duration _lastPosition = Duration.zero;
+  Duration? _lastDuration;
+  bool _loading = false;
+  bool _userSkipped = false;
+  String? _lastError;
   Duration? _sleepTotal;
   Duration? _sleepRemaining;
   SleepMode _sleepMode = SleepMode.off;
@@ -73,6 +82,15 @@ class PlaybackService extends ChangeNotifier {
 
   double get speed => player.speed;
 
+  /// Why the last playback attempt failed, if it did. Shown in Settings →
+  /// Playback diagnostics, because a phone has no console.
+  String? get lastError => _lastError;
+
+  void clearError() {
+    _lastError = null;
+    _notify();
+  }
+
   /// True while the current item is coming from the phone, not the network.
   bool get currentIsOffline {
     final item = current;
@@ -82,13 +100,28 @@ class PlaybackService extends ChangeNotifier {
   void _wire() {
     _subs = [
       player.currentIndexStream.listen((idx) {
-        if (idx == null || idx == _index) return;
+        if (idx == null) return;
+        if (idx == _index) return;
         final previous = _index >= 0 && _index < _queue.length ? _queue[_index] : null;
+        final finished = !_loading && !_userSkipped && _completedNaturally();
         _index = idx;
-        // Moving on means the previous episode was heard to its end.
-        if (previous != null) {
+        _lastPosition = Duration.zero;
+        _lastDuration = null;
+        _userSkipped = false;
+        // Only an episode that actually ran to its end is forgotten. Skipping
+        // (or the player shuffling indices while a new queue loads) must never
+        // erase a resume position — that was deleting episodes nobody heard.
+        if (finished && previous != null) {
           unawaited(onFinished(previous.id));
         }
+        _notify();
+      }),
+      player.positionStream.listen((pos) => _lastPosition = pos),
+      player.durationStream.listen((d) {
+        if (d != null && d > Duration.zero) _lastDuration = d;
+      }),
+      player.errorStream.listen((e) {
+        _lastError = '${e.code}: ${e.message}';
         _notify();
       }),
       player.playerStateStream.listen((state) {
@@ -152,13 +185,22 @@ class PlaybackService extends ChangeNotifier {
     _series = series;
     _queue = items;
     _index = index.clamp(0, items.length - 1);
+    _lastPosition = Duration.zero;
+    _lastDuration = null;
+    _userSkipped = false;
+    _lastError = null;
 
     final sources = items.map(_sourceFor).toList(growable: false);
-    await player.setAudioSources(
-      sources,
-      initialIndex: _index,
-      initialPosition: startAt > 1 ? Duration(milliseconds: (startAt * 1000).round()) : null,
-    );
+    _loading = true;
+    try {
+      await player.setAudioSources(
+        sources,
+        initialIndex: _index,
+        initialPosition: startAt > 1 ? Duration(milliseconds: (startAt * 1000).round()) : null,
+      );
+    } finally {
+      _loading = false;
+    }
     _notify();
     await player.play();
   }
@@ -185,6 +227,7 @@ class PlaybackService extends ChangeNotifier {
 
   Future<void> next() async {
     if (_index + 1 >= _queue.length) return;
+    _userSkipped = true;
     await player.seekToNext();
     await player.play();
   }
@@ -196,6 +239,7 @@ class PlaybackService extends ChangeNotifier {
       return;
     }
     if (_index - 1 >= 0) {
+      _userSkipped = true;
       await player.seekToPrevious();
       await player.play();
     } else {
@@ -279,17 +323,26 @@ class PlaybackService extends ChangeNotifier {
   void _saveNow() {
     final item = current;
     if (item == null) return;
-    final duration = player.duration;
     final pos = player.position.inMilliseconds / 1000.0;
     if (pos <= 0) return;
-    if (duration != null &&
-        duration.inMilliseconds > 0 &&
-        pos / (duration.inMilliseconds / 1000.0) >= Config.finishedRatio) {
-      // Effectively finished — drop the resume row instead of parking at 99 %.
+    if (_completedNaturally()) {
+      // Finished for real — drop the resume row instead of parking at 99 %.
       unawaited(onFinished(item.id));
       return;
     }
     unawaited(onSaveProgress(item.id, pos));
+  }
+
+  /// True only when the current item has genuinely run to its end.
+  ///
+  /// Both guards matter: a stream whose duration is briefly reported as a second
+  /// would otherwise look "finished" at position 1, and a 45-minute talk is not
+  /// finished 20 seconds before the end by accident.
+  bool _completedNaturally() {
+    final d = _lastDuration ?? player.duration;
+    if (d == null || d < const Duration(minutes: 1)) return false;
+    final p = _lastPosition > player.position ? _lastPosition : player.position;
+    return p >= d - const Duration(seconds: 20);
   }
 
   /// Called when the token changes (sign-in) so headers are never stale.

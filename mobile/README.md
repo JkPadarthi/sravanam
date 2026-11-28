@@ -14,12 +14,12 @@ system's Noto Sans Telugu).
 | Sign in / Create account | Email + password against `POST /auth/login` / `/auth/register`. The host is fixed in `config.dart` and shown read-only at the bottom of the form. |
 | Home | Time-of-day-free greeting, **Continue listening** rail from `GET /progress`, full series grid. Pull to refresh. |
 | Library | Chips filter (All / In progress / per category), free-text search, and four sort orders: A to Z, Most episodes, Longest, Recently played. Rows carry each series' resume position as a bar + percentage. The chosen order is remembered. |
-| Series | Cover, speaker, totals, one episode list with per-episode resume position and download state. |
+| Series | Cover, speaker, totals, then every chapter in **index order** (sorted in the app, not trusted from the wire). Each row carries its resume position and download state; the header button starts at the earliest chapter still in progress. |
 | Player | Streams with `Range` requests, seek, ±30 s, previous/next, 0.75×–2× speed, sleep timer (10–60 min or end of episode), download toggle. |
 | Mini player | Persists above the tab bar across all tabs; lock-screen and notification controls via `just_audio_background`. |
 | Downloads | Episodes fetched from the audited `GET /media/{id}/download`, stored in app-private storage, playable with the network off. Indexed in preferences, verified against the filesystem on launch. |
 | Requests | `POST /requests` plus the user's own list with status chips. |
-| Settings | Appearance (dark / light / system), language (English / తెలుగు), download storage + clear, sign out, about. |
+| Settings | Appearance (dark / light / system), language (English / తెలుగు), download storage + clear, **playback diagnostics** (last player error + a 4 KB media reachability check), sign out, about. |
 
 Deliberately **not** in v1: admin screens (the API has them; the web client is the
 operator's tool), Razorpay sustainer flow (no billing endpoints exist in the API yet),

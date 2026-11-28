@@ -82,6 +82,26 @@ class Api {
   /// records who took a copy of what (DESIGN §9 — light protection, real audit).
   Uri downloadUri(int itemId) => _uri('/media/$itemId/download');
 
+  /// One-shot media reachability check for Settings → Playback diagnostics.
+  /// Asks for the first 4 KB only, so it costs nothing on mobile data.
+  Future<String> probeMedia(int itemId) async {
+    final watch = Stopwatch()..start();
+    try {
+      final res = await _client
+          .get(
+            streamUri(itemId),
+            headers: {...mediaHeaders, 'Range': 'bytes=0-4095'},
+          )
+          .timeout(const Duration(seconds: 20));
+      watch.stop();
+      return 'HTTP ${res.statusCode} · ${res.bodyBytes.length} B · '
+          '${watch.elapsedMilliseconds} ms';
+    } on Exception catch (e) {
+      watch.stop();
+      return 'FAILED after ${watch.elapsedMilliseconds} ms · $e';
+    }
+  }
+
   Future<dynamic> _send(
     String method,
     String path, {

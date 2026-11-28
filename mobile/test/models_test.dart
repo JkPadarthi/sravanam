@@ -110,6 +110,20 @@ void main() {
     expect(user.isAdmin, isFalse);
   });
 
+  test('SeriesDetail sorts chapters by index_no whatever order the server sent', () {
+    final detail = SeriesDetail.fromJson({
+      'series': {'id': 1, 'title': 'Adi Parvam', 'item_count': 3},
+      'items': [
+        {'id': 30, 'series_id': 1, 'title': 'c', 'index_no': 3, 'duration_s': 1, 'size_bytes': 1},
+        {'id': 10, 'series_id': 1, 'title': 'a', 'index_no': 1, 'duration_s': 1, 'size_bytes': 1},
+        {'id': 20, 'series_id': 1, 'title': 'b', 'index_no': 2, 'duration_s': 1, 'size_bytes': 1},
+      ],
+    });
+
+    expect(detail.items.map((i) => i.indexNo), [1, 2, 3]);
+    expect(detail.items.map((i) => i.title), ['a', 'b', 'c']);
+  });
+
   test('OfflineItem round trips through prefs json', () {
     final saved = OfflineItem(
       itemId: 9,
