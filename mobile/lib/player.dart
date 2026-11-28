@@ -104,6 +104,10 @@ class PlaybackService extends ChangeNotifier {
         ' · ${_snap.state}';
   }
 
+  /// The native service reports "connecting" until it binds; the UI says so
+  /// instead of sitting on an unexplained loading spinner.
+  bool get connecting => _snap.connecting;
+
   /// Why the last playback attempt failed, if it did.
   String? get lastError => _lastError ?? _snap.error;
 

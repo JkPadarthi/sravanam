@@ -32,6 +32,18 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        try {
+            initFailure = null
+            build()
+            instance = this
+        } catch (t: Throwable) {
+            // A throw here means no session, no notification and a bridge that
+            // can never bind — record it so the app can show the reason.
+            initFailure = "${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
+
+    private fun build() {
         httpFactory = DefaultHttpDataSource.Factory()
 
         player = ExoPlayer.Builder(this)
@@ -49,7 +61,6 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         session = MediaSession.Builder(this, player).build()
-        instance = this
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -74,6 +85,11 @@ class PlaybackService : MediaSessionService() {
         /** Same-process access for the Flutter bridge; the session itself is standard. */
         @Volatile
         var instance: PlaybackService? = null
+            private set
+
+        /** Why the service could not build its player, if it could not. */
+        @Volatile
+        var initFailure: String? = null
             private set
     }
 }

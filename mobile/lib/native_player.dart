@@ -26,6 +26,7 @@ class MediaSnapshot {
 
   bool get completed => state == 'completed';
   bool get loading => state == 'buffering';
+  bool get connecting => state == 'connecting';
 
   static const MediaSnapshot idle = MediaSnapshot(
     position: Duration.zero,

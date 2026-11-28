@@ -127,6 +127,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               final st = stateSnapshot.data;
                               final label = switch (st?.state) {
                                 'idle' => 'idle',
+                                'connecting' => 'connecting',
                                 'buffering' => 'buffering',
                                 'playing' => 'playing',
                                 'ready' => 'paused',

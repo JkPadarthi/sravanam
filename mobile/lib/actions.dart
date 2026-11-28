@@ -70,6 +70,24 @@ Future<void> playResume(BuildContext context, Resume resume) async {
     if (context.mounted) await openPlayer(context);
   } on ApiException catch (e) {
     if (context.mounted) showSnack(context, e.friendly);
+  } on Object catch (e) {
+    // A card tap that dies silently is the worst outcome: play the one chapter
+    // we already hold, in a queue of its own, and say what happened.
+    final series = state.seriesOf(resume.item.seriesId);
+    try {
+      if (series != null) {
+        await state.playback.playSingle(
+          series: series,
+          item: resume.item,
+          startAt: resume.positionS,
+        );
+        if (context.mounted) await openPlayer(context);
+        return;
+      }
+    } on Object {
+      // fall through to the message
+    }
+    if (context.mounted) showSnack(context, 'Could not resume: $e');
   }
 }
 

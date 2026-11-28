@@ -27,6 +27,9 @@ class MediaBridge(private val context: Context) :
 
     private var player: ExoPlayer? = null
     private var sink: EventChannel.EventSink? = null
+
+    /** The queue is often requested before the service finishes binding. */
+    private var pending: Map<String, Any?>? = null
     private val main = Handler(Looper.getMainLooper())
     private var ticking = false
     private lateinit var channel: MethodChannel
@@ -35,6 +38,19 @@ class MediaBridge(private val context: Context) :
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             val service = PlaybackService.instance ?: return
             attach(service.player)
+            // A queue asked for before the bind is applied now, not dropped.
+            pending?.let { args ->
+                pending = null
+                @Suppress("UNCHECKED_CAST")
+                runCatching {
+                    val items = args["items"] as? List<Map<String, Any?>>
+                    val index = (args["index"] as? Number)?.toInt() ?: 0
+                    val positionMs = (args["positionMs"] as? Number)?.toLong() ?: 0L
+                    @Suppress("UNCHECKED_CAST")
+                    val headers = args["headers"] as? Map<String, String> ?: emptyMap()
+                    if (items != null) setQueue(service.player, items, index, positionMs, headers)
+                }
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -46,11 +62,14 @@ class MediaBridge(private val context: Context) :
         channel = messenger
         messenger.setMethodCallHandler(this)
         events.setStreamHandler(this)
-        context.bindService(
-            Intent(context, PlaybackService::class.java),
-            connection,
-            Context.BIND_AUTO_CREATE,
-        )
+        val intent = Intent(context, PlaybackService::class.java)
+        // Create the service eagerly so the bind below usually lands before the
+        // first tap; binding alone is asynchronous and was racing the UI.
+        runCatching { context.startService(intent) }
+        runCatching {
+            context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        }
+        emit()
     }
 
     private fun attach(p: ExoPlayer) {
@@ -82,9 +101,21 @@ class MediaBridge(private val context: Context) :
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val p = player
         if (p == null) {
-            // The service binds asynchronously; a command that arrives first is
-            // simply refused instead of silently dropped.
-            result.error("not_ready", "player not bound yet", null)
+            // Not an error: remember the queue and apply it the moment the
+            // service connects. Dropping it here is what left the UI on
+            // "loading · 0:00 / 0:00".
+            if (call.method == "setQueue") {
+                pending = mapOf(
+                    "items" to call.argument<List<Map<String, Any?>>>("items"),
+                    "index" to (call.argument<Int>("index") ?: 0),
+                    "positionMs" to ((call.argument<Number>("positionMs") ?: 0).toLong()),
+                    "headers" to (call.argument<Map<String, String>>("headers") ?: emptyMap()),
+                )
+                emit()
+                result.success(false)
+            } else {
+                result.success(false)
+            }
             return
         }
         when (call.method) {
@@ -177,8 +208,26 @@ class MediaBridge(private val context: Context) :
     )
 
     private fun emit() {
-        val p = player ?: return
-        sink?.success(snapshot(p))
+        val p = player
+        if (p == null) {
+            // Say *why* there is nothing yet, so the app can show "connecting"
+            // or the service's own failure instead of an empty loading state.
+            val why = PlaybackService.initFailure
+            sink?.success(
+                mapOf(
+                    "state" to if (why != null) "error" else "connecting",
+                    "bound" to false,
+                    "positionMs" to 0,
+                    "durationMs" to 0,
+                    "index" to 0,
+                    "playing" to false,
+                    "itemId" to null,
+                    "error" to why,
+                )
+            )
+            return
+        }
+        sink?.success(snapshot(p).plus("bound" to true))
     }
 
     override fun onEvents(player: Player, events: Player.Events) = emit()
