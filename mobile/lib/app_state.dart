@@ -9,6 +9,7 @@ import 'config.dart';
 import 'downloads.dart';
 import 'library_view.dart';
 import 'models.dart';
+import 'notices.dart';
 import 'player.dart';
 import 'strings.dart';
 
@@ -27,6 +28,7 @@ class AppState extends ChangeNotifier {
       downloads: downloads,
       onSaveProgress: _saveProgress,
       onFinished: _finishItem,
+      onNotice: _playbackNotice,
     );
     playback.addListener(notifyListeners);
     downloads.addListener(notifyListeners);
@@ -230,6 +232,14 @@ class AppState extends ChangeNotifier {
       if (s.id == id) return s;
     }
     return _details[id]?.series;
+  }
+
+  /// Player notices, in the listener's language. The service has no context and
+  /// no strings; it names the moment, this formats it.
+  void _playbackNotice(String key, String? arg) {
+    final s = S(lang);
+    final text = arg == null ? s.call(key) : '${s.call(key)}: $arg';
+    showNotice(text);
   }
 
   // --------------------------------------------------------------- progress

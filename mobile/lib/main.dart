@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'config.dart';
+import 'notices.dart';
 import 'screens/login_screen.dart';
 import 'screens/shell.dart';
 import 'scope.dart';
@@ -35,6 +36,7 @@ class SravanamApp extends StatelessWidget {
       animation: state,
       builder: (context, _) => MaterialApp(
         title: Config.appName,
+        scaffoldMessengerKey: messengerKey,
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),

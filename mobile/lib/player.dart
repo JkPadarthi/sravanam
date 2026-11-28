@@ -21,6 +21,7 @@ class PlaybackService extends ChangeNotifier {
     required this.downloads,
     required this.onSaveProgress,
     required this.onFinished,
+    this.onNotice,
   }) {
     _wire();
   }
@@ -33,6 +34,11 @@ class PlaybackService extends ChangeNotifier {
 
   /// Called when an episode has been played to the end.
   final Future<void> Function(int itemId) onFinished;
+
+  /// (key, argument) for the two moments worth announcing, exactly like the web
+  /// client's toasts: an "Up next" line for the chapter that follows, and a
+  /// "finished this series" line at the end.
+  final void Function(String key, String? arg)? onNotice;
 
   /// Created on first use. Nothing in the app touches the audio engine until a
   /// listener presses play, so a slow or broken platform layer cannot affect
@@ -124,6 +130,9 @@ class PlaybackService extends ChangeNotifier {
         if (finished && previous != null) {
           unawaited(onFinished(previous.id));
         }
+        if (finished && _queue.isNotEmpty && _index < _queue.length) {
+          onNotice?.call('upNext', _queue[_index].title);
+        }
         _notify();
       }),
       player.positionStream.listen((pos) => _lastPosition = pos),
@@ -158,6 +167,8 @@ class PlaybackService extends ChangeNotifier {
     if (item != null) {
       unawaited(onFinished(item.id));
     }
+    final atEnd = _queue.isEmpty || _index >= _queue.length - 1;
+    if (atEnd) onNotice?.call('seriesDone', null);
     if (_sleepMode == SleepMode.endOfEpisode) {
       unawaited(player.pause());
       _clearSleep();
