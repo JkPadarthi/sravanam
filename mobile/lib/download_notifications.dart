@@ -28,15 +28,19 @@ DownloadNotice? describeDownloads(
   required bool bulkRunning,
   required int bulkDone,
   required int bulkTotal,
+  required Lang lang,
 }) {
   final sweeping = bulkRunning && bulkTotal > 0;
   if (active.isEmpty && !sweeping) return null;
 
+  final s = S(lang);
   final title = sweeping
-      ? 'Downloading ${math.min(bulkDone + 1, bulkTotal)} of $bulkTotal chapters'
+      ? s('dlNoticeSweep')
+            .replaceAll('{n}', '${math.min(bulkDone + 1, bulkTotal)}')
+            .replaceAll('{m}', '$bulkTotal')
       : active.length == 1
-      ? 'Downloading 1 chapter'
-      : 'Downloading ${active.length} chapters';
+      ? s('dlNoticeOne')
+      : s('dlNoticeMany').replaceAll('{n}', '${active.length}');
 
   var received = 0;
   var total = 0;
@@ -68,10 +72,13 @@ DownloadNotice? describeDownloads(
 /// faster, so this sends at most one update a second plus one trailing update
 /// so the last state is never lost.
 class DownloadNotifier {
-  DownloadNotifier(this._store, {MethodChannel? channel})
+  DownloadNotifier(this._store, {required this.langOf, MethodChannel? channel})
     : _channel = channel ?? const MethodChannel('sravanam/downloads');
 
   final DownloadStore _store;
+  // Read on every send rather than captured once, so a language switch
+  // mid-download shows up on the next update.
+  final Lang Function() langOf;
   final MethodChannel _channel;
 
   static const Duration _every = Duration(seconds: 1);
@@ -94,7 +101,13 @@ class DownloadNotifier {
     bulkRunning: _store.bulkSeriesId != null,
     bulkDone: _store.bulkDone,
     bulkTotal: _store.bulkTotal,
+    lang: langOf(),
   );
+
+  /// Re-post with the current wording. The store does not change when the
+  /// language does, so nothing else would prompt a resend; going through the
+  /// throttle keeps a burst of switches under Android's rate limit.
+  void refresh() => _onChange();
 
   void _onChange() {
     if (_describe() == null) {

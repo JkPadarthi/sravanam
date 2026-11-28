@@ -71,6 +71,11 @@ class S {
     'downloading': 'Downloading',
     'downloaded': 'Downloaded',
     'removeDownload': 'Remove download',
+    // Notification titles. {n}/{m} are substituted by the caller, because word
+    // order differs between the languages and S stays a plain lookup.
+    'dlNoticeSweep': 'Downloading {n} of {m} chapters',
+    'dlNoticeOne': 'Downloading 1 chapter',
+    'dlNoticeMany': 'Downloading {n} chapters',
     'playNext': 'Play',
     'requestTitle': 'Request a discourse',
     'requestLede': 'Ask for a series or a discourse. It goes straight to the person who maintains the library.',
@@ -182,6 +187,9 @@ class S {
     'downloading': 'డౌన్‌లోడ్ అవుతోంది',
     'downloaded': 'డౌన్‌లోడ్ అయింది',
     'removeDownload': 'డౌన్‌లోడ్ తొలగించు',
+    'dlNoticeSweep': '{m} అధ్యాయాలలో {n}వది డౌన్‌లోడ్ అవుతోంది',
+    'dlNoticeOne': '1 అధ్యాయం డౌన్‌లోడ్ అవుతోంది',
+    'dlNoticeMany': '{n} అధ్యాయాలు డౌన్‌లోడ్ అవుతున్నాయి',
     'requestTitle': 'ప్రవచనం కోరండి',
     'requestFieldTitle': 'మీరు ఏమి వినాలనుకుంటున్నారు?',
     'requestFieldNotes': 'గమనికలు (ఐచ్ఛికం)',

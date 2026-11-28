@@ -35,7 +35,7 @@ class AppState extends ChangeNotifier {
     downloads.addListener(notifyListeners);
     // Owned here, next to the store, so a download started from any screen
     // shows in the shade.
-    _downloadNotifier = DownloadNotifier(downloads)..start();
+    _downloadNotifier = DownloadNotifier(downloads, langOf: () => lang)..start();
   }
 
   late final DownloadNotifier _downloadNotifier;
@@ -429,6 +429,8 @@ class AppState extends ChangeNotifier {
   Future<void> setLang(Lang value) async {
     lang = value;
     notifyListeners();
+    // The notifier listens to the store, not to us, so tell it directly.
+    _downloadNotifier.refresh();
     await _prefs?.setString(_kLang, value == Lang.te ? 'te' : 'en');
   }
 
