@@ -37,6 +37,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
+  /// A ranged read of 512 KB — closer to "does this stream actually flow" than
+  /// the 4 KB check, which any proxy will satisfy from its first packet.
+  Future<void> _runBigProbe() async {
+    final state = AppScope.read(context);
+    setState(() {
+      _probing = true;
+      _probe = null;
+    });
+    final result = await state.api.probeMedia(
+      state.playback.current?.id ?? 1,
+      bytes: 512 * 1024,
+    );
+    if (!mounted) return;
+    setState(() {
+      _probing = false;
+      _probe = result;
+    });
+  }
+
   /// Plays a bundled tone through the same engine that plays episodes. If this
   /// is silent, the problem is the device/decoder, not the network or the
   /// server — the single most useful split when a phone has no console.
@@ -291,6 +310,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     OutlinedButton(
                       onPressed: _probing ? null : _runToneTest,
                       child: const Text('Test speaker'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: _probing ? null : _runBigProbe,
+                      child: const Text('512 KB'),
                     ),
                     const SizedBox(width: 10),
                     if (state.playback.lastError != null)

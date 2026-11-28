@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 
 import 'api.dart';
@@ -44,6 +45,9 @@ class PlaybackService extends ChangeNotifier {
 
   Timer? _saveTimer;
   Timer? _sleepTimer;
+
+  /// Configured once: music usage, and taken eagerly rather than politely.
+  AudioSession? _session;
 
   /// Last real position/duration seen for the current item. Completion is only
   /// ever decided from these — never from whatever the player happens to report
@@ -174,6 +178,23 @@ class PlaybackService extends ChangeNotifier {
     );
   }
 
+  /// Ask Android for audio focus and make sure the output is not muted.
+  ///
+  /// A streaming source can load, report no error, and still play silently if
+  /// the audio session was never activated (focus refused ⇒ ExoPlayer pauses or
+  /// outputs to nothing) or if the player's own volume sits at 0. Both are
+  /// cheap to guarantee, and neither was guaranteed before.
+  Future<void> _prepareOutput() async {
+    try {
+      final session = _session ??= await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+      await session.setActive(true);
+    } on Exception catch (e) {
+      _lastLoadFailure = 'audio session: $e';
+    }
+    await player.setVolume(1.0);
+  }
+
   /// Load a series and start at [index]; [startAt] is the saved resume position.
   Future<void> openSeries({
     required Series series,
@@ -206,6 +227,7 @@ class PlaybackService extends ChangeNotifier {
       _loading = false;
     }
     _notify();
+    await _prepareOutput();
     await player.play();
   }
 
@@ -250,6 +272,7 @@ class PlaybackService extends ChangeNotifier {
       _loading = false;
     }
     _notify();
+    await _prepareOutput();
     await player.play();
   }
 
@@ -259,6 +282,7 @@ class PlaybackService extends ChangeNotifier {
       await player.pause();
       _saveNow();
     } else {
+      await _prepareOutput();
       await player.play();
     }
     _notify();

@@ -111,13 +111,14 @@ class Api {
 
   /// One-shot media reachability check for Settings → Playback diagnostics.
   /// Asks for the first 4 KB only, so it costs nothing on mobile data.
-  Future<String> probeMedia(int itemId) async {
+  Future<String> probeMedia(int itemId, {int bytes = 4096}) async {
     final watch = Stopwatch()..start();
+    final lastByte = bytes - 1;
     try {
       final res = await _client
           .get(
             streamUri(itemId),
-            headers: {...mediaHeaders, 'Range': 'bytes=0-4095'},
+            headers: {...mediaHeaders, 'Range': 'bytes=0-$lastByte'},
           )
           .timeout(const Duration(seconds: 20));
       watch.stop();

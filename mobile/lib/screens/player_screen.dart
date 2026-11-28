@@ -1,3 +1,4 @@
+import 'package:just_audio/just_audio.dart' show PlayerState, ProcessingState;
 import 'package:material_ui/material_ui.dart';
 
 import '../actions.dart';
@@ -115,6 +116,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             '${series.title} · ${s('episode')} ${item.indexNo}',
                             textAlign: TextAlign.center,
                             style: T.body(13, color: p.ink3),
+                          ),
+                          const SizedBox(height: 8),
+                          // Deliberately visible: "buffering · 0:00" and
+                          // "playing · 0:04" are different bugs, and on a phone
+                          // this line is the only way to tell them apart.
+                          StreamBuilder<PlayerState>(
+                            stream: playback.player.playerStateStream,
+                            builder: (context, stateSnapshot) {
+                              final st = stateSnapshot.data;
+                              final label = switch (st?.processingState) {
+                                ProcessingState.loading => 'loading',
+                                ProcessingState.buffering => 'buffering',
+                                ProcessingState.ready =>
+                                  st?.playing == true ? 'playing' : 'paused',
+                                ProcessingState.completed => 'completed',
+                                _ => 'idle',
+                              };
+                              final healthy = st?.playing == true;
+                              return Text(
+                                '$label · ${clock(position.inSeconds.toDouble())}'
+                                ' / ${clock(duration.inSeconds.toDouble())}',
+                                style: T.num(
+                                  11.5,
+                                  color: healthy ? p.ink3 : p.over,
+                                  wght: 500,
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ),

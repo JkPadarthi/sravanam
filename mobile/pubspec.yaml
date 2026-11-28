@@ -1,7 +1,7 @@
 name: sravanam
 description: "Sravanam — free, ad-free Telugu pravachanam listening."
 publish_to: 'none'
-version: 1.0.6+7
+version: 1.0.7+8
 
 environment:
   sdk: ^3.14.0
@@ -21,6 +21,10 @@ dependencies:
   # header (browsers' <audio> cannot), which is why the app can talk to
   # /media/{id}/stream directly instead of using the ?token= fallback.
   just_audio: ^0.10.6
+  # Explicitly used: the app activates a music audio session before playing.
+  # Without an active session Android can refuse audio focus and the player
+  # advances silently — which is exactly "no error, no sound".
+  audio_session: ^0.2.4
   # NOTE: just_audio_background (and the audio_service engine under it) is
   # deliberately absent. With audio_service 0.18.19 the media service failed to
   # come up on device and every setAudioSources() aborted with "playback could
