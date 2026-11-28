@@ -63,16 +63,20 @@ mkdir -p "$DOWNLOADS"
 scp -q "$HOST:~/$REMOTE/build/app/outputs/flutter-apk/$OUT_NAME" "$DOWNLOADS/$LOCAL"
 
 VERSION="$(grep -m1 '^version:' "$HERE/pubspec.yaml" | sed 's/version: *//; s/+.*//')"
-NAMED="$DOWNLOADS/sravanam-v${VERSION}.apk"
-cp -f "$DOWNLOADS/$LOCAL" "$NAMED"
-
-AAPT="$HOME/android-build/sdk/build-tools/36.0.0/aapt2"
+# Check the binary before it is given a release name: naming it first is how a
+# mismatched APK ends up sitting in ~/Downloads looking shippable.
 ACTUAL="$(ssh "$HOST" "\$HOME/android-build/sdk/build-tools/36.0.0/aapt2 dump badging \
   ~/$REMOTE/build/app/outputs/flutter-apk/$OUT_NAME 2>/dev/null | sed -n \"s/.*versionName='\([^']*\)'.*/\1/p\" | head -1")"
-if [ -n "$ACTUAL" ] && [ "$ACTUAL" != "$VERSION" ]; then
+if [ -z "$ACTUAL" ]; then
+  echo "!! could not read versionName from the APK — refusing to name it" >&2
+  exit 1
+fi
+if [ "$ACTUAL" != "$VERSION" ]; then
   echo "!! APK reports versionName '$ACTUAL' but pubspec says '$VERSION' — not shipping" >&2
   exit 1
 fi
+NAMED="$DOWNLOADS/sravanam-v${VERSION}.apk"
+cp -f "$DOWNLOADS/$LOCAL" "$NAMED"
 
 ls -lh "$NAMED"
 
@@ -94,8 +98,11 @@ if [ "$MODE" != "--debug" ]; then
       "$DOWNLOADS/sravanam-v${VERSION}.aab"
     ls -lh "$DOWNLOADS/sravanam-v${VERSION}.aab"
   else
-    echo "!! AAB BUILD FAILED (the APK above is still fine)" >&2
+    echo "!! AAB BUILD FAILED (the APK above is still fine, the bundle is not)" >&2
     ssh "$HOST" "grep -E '^e: |error:|What went wrong' ~/sravanam-bundle.log | head -20" >&2 || true
+    # A stale bundle left under this version's name is what gets uploaded to Play.
+    rm -f "$DOWNLOADS/sravanam-v${VERSION}.aab"
+    exit 1
   fi
 fi
 

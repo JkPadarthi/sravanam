@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sravanam/config.dart';
 import 'package:sravanam/strings.dart';
@@ -11,7 +13,13 @@ void main() {
     });
 
     test('app version matches the release it ships as', () {
-      expect(Config.version, '1.4.1');
+      // Read the real version instead of keeping a third copy of it here, so a
+      // release bump has one fewer place to forget.
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      final match = RegExp(r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+)', multiLine: true)
+          .firstMatch(pubspec);
+      expect(match, isNotNull, reason: 'pubspec.yaml has no version line');
+      expect(Config.version, match!.group(1));
     });
   });
 
