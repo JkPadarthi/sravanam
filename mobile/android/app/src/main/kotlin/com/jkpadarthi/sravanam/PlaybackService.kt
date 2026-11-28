@@ -1,5 +1,6 @@
 package com.jkpadarthi.sravanam
 
+import android.app.PendingIntent
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -7,6 +8,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -34,6 +36,15 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         try {
             initFailure = null
+            // The media-style notification (play/pause/seek, lock screen, headset
+            // and Bluetooth buttons) comes from Media3's own provider. On Android
+            // 13+ the system drops it silently unless POST_NOTIFICATIONS is granted.
+            setMediaNotificationProvider(
+                DefaultMediaNotificationProvider.Builder(this)
+                    .setChannelId(NOTIFICATION_CHANNEL_ID)
+                    .setChannelName(R.string.playback_channel_name)
+                    .build(),
+            )
             build()
             instance = this
         } catch (t: Throwable) {
@@ -60,7 +71,19 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
-        session = MediaSession.Builder(this, player).build()
+        // Without a session activity the notification and lock screen are inert:
+        // tapping them must bring the listener back to the app.
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        session = MediaSession.Builder(this, player)
+            .setSessionActivity(openApp)
+            .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -82,6 +105,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        /** One channel for playback; its name is what Settings shows. */
+        private const val NOTIFICATION_CHANNEL_ID = "sravanam_playback"
+
         /** Same-process access for the Flutter bridge; the session itself is standard. */
         @Volatile
         var instance: PlaybackService? = null
