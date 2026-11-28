@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,7 +7,74 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'config.dart';
 import 'models.dart';
+
+/// One chapter on its way down. Immutable, so the UI and the notification read
+/// a consistent snapshot rather than fields that move under them mid-build.
+@immutable
+class ActiveDownload {
+  const ActiveDownload({
+    required this.itemId,
+    required this.seriesId,
+    required this.title,
+    required this.seriesTitle,
+    required this.receivedBytes,
+    required this.totalBytes,
+    required this.startedAt,
+  });
+
+  final int itemId;
+  final int seriesId;
+  final String title;
+  final String seriesTitle;
+  final int receivedBytes;
+
+  /// 0 when neither the server nor the catalogue knows the size.
+  final int totalBytes;
+  final DateTime startedAt;
+
+  /// 0..0.99, or null while the size is unknown. Capped below 1 because an
+  /// active download is by definition unfinished: the last byte arrives before
+  /// the flush and rename, and a full bar that then fails is a lie.
+  double? get fraction =>
+      totalBytes > 0 ? (receivedBytes / totalBytes).clamp(0.0, 0.99) : null;
+
+  ActiveDownload withReceived(int bytes, int total) => ActiveDownload(
+    itemId: itemId,
+    seriesId: seriesId,
+    title: title,
+    seriesTitle: seriesTitle,
+    receivedBytes: bytes,
+    totalBytes: total,
+    startedAt: startedAt,
+  );
+}
+
+/// Thrown by [DownloadStore.download] when the listener cancelled it, so callers
+/// can stay quiet instead of reporting a failure nobody had.
+class DownloadCancelled implements Exception {
+  const DownloadCancelled();
+}
+
+/// The extension for a cover from its `content-type`. The archive mixes
+/// formats, and a `.png` name on JPEG bytes is a lie some decoders refuse.
+String coverExtFor(String? contentType) {
+  final type = (contentType ?? '').split(';').first.trim().toLowerCase();
+  switch (type) {
+    case 'image/png':
+      return 'png';
+    case 'image/webp':
+      return 'webp';
+    default:
+      return 'jpg';
+  }
+}
+
+String coverFileName(int seriesId, String? contentType) =>
+    'cover_$seriesId.${coverExtFor(contentType)}';
+
+final RegExp _coverName = RegExp(r'^cover_(\d+)\.(png|jpg|webp)$');
 
 /// Offline audio, kept in app-private storage.
 ///
@@ -18,7 +86,21 @@ class DownloadStore extends ChangeNotifier {
   static const String _prefsKey = 'offline.index.v2';
 
   final Map<int, OfflineItem> _items = {};
-  final Map<int, double> _progress = {};
+  final Map<int, ActiveDownload> _active = {};
+
+  /// Open connections, so a cancel can abort a stalled stream instead of
+  /// waiting for a chunk that may never come.
+  final Map<int, http.Client> _clients = {};
+  final Set<int> _cancelled = {};
+
+  /// seriesId -> cover file on disk. Built from the directory at load, so a
+  /// cover fetched once is never fetched again.
+  final Map<int, String> _covers = {};
+  final Set<int> _coverFetching = {};
+
+  /// A 170 MB file arrives in thousands of chunks; rebuilding the UI on each
+  /// one is wasted frames. A few updates a second still looks live.
+  static const Duration _notifyEvery = Duration(milliseconds: 250);
   Directory? _dir;
 
   /// Downloaded items, newest first.
@@ -40,12 +122,43 @@ class DownloadStore extends ChangeNotifier {
 
   bool isDownloaded(int itemId) => _items.containsKey(itemId);
 
-  bool isDownloading(int itemId) => _progress.containsKey(itemId);
+  bool isDownloading(int itemId) => _active.containsKey(itemId);
 
-  /// 0..1, or null while the total size is unknown.
-  double? progressOf(int itemId) => _progress[itemId];
+  /// 0..0.99, or null while the total size is unknown (or not downloading).
+  double? progressOf(int itemId) => _active[itemId]?.fraction;
+
+  /// Downloads in flight, oldest first, so rows do not jump around.
+  List<ActiveDownload> get active {
+    final list = _active.values.toList()
+      ..sort((a, b) {
+        final byTime = a.startedAt.compareTo(b.startedAt);
+        return byTime != 0 ? byTime : a.itemId.compareTo(b.itemId);
+      });
+    return list;
+  }
+
+  /// Stops one chapter. The loop sees the flag; closing the client unblocks it
+  /// if the network has stalled; its cleanup deletes the `.part` and the row.
+  void cancel(int itemId) {
+    if (!_active.containsKey(itemId)) return;
+    _cancelled.add(itemId);
+    _clients[itemId]?.close();
+  }
 
   String? pathOf(int itemId) => _items[itemId]?.path;
+
+  String? coverPathOf(int seriesId) {
+    final path = _covers[seriesId];
+    if (path == null || !File(path).existsSync()) return null;
+    return path;
+  }
+
+  /// A `file://` URI, because Media3's bitmap loader cannot fetch the remote
+  /// cover with the phone offline — which is when downloads matter.
+  Uri? coverUriOf(int seriesId) {
+    final path = coverPathOf(seriesId);
+    return path == null ? null : Uri.file(path);
+  }
 
   Future<void> load() async {
     final root = await getApplicationSupportDirectory();
@@ -53,6 +166,8 @@ class DownloadStore extends ChangeNotifier {
     if (!await _dir!.exists()) {
       await _dir!.create(recursive: true);
     }
+
+    _scanCovers(_dir!);
 
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_prefsKey);
@@ -74,6 +189,95 @@ class DownloadStore extends ChangeNotifier {
       // A corrupt index is not worth crashing over; the files are re-downloadable.
     }
     notifyListeners();
+    unawaited(_fillMissingCovers());
+  }
+
+  void _scanCovers(Directory dir) {
+    try {
+      for (final f in dir.listSync().whereType<File>()) {
+        final name = f.uri.pathSegments.last;
+        final m = _coverName.firstMatch(name);
+        if (m != null) {
+          _covers[int.parse(m.group(1)!)] = f.path;
+        } else if (name.startsWith('cover_') && name.endsWith('.part')) {
+          // Left by a fetch the app was killed in the middle of.
+          f.deleteSync();
+        }
+      }
+    } on FileSystemException {
+      // No covers is a cosmetic loss, not a reason to fail start-up.
+    }
+  }
+
+  /// Chapters downloaded offline, or before covers were cached, get their art
+  /// on the next launch with a connection. One at a time: this is background
+  /// work and must not compete with playback for the network.
+  Future<void> _fillMissingCovers() async {
+    final missing = {
+      for (final i in _items.values)
+        if (coverPathOf(i.seriesId) == null) i.seriesId,
+    };
+    for (final seriesId in missing) {
+      await _fetchCover(
+        seriesId,
+        Uri.parse('${Config.apiBase}/catalog/series/$seriesId/cover'),
+      );
+    }
+  }
+
+  /// Never throws: a missing cover costs a picture, never a chapter.
+  Future<void> _fetchCover(int seriesId, Uri? uri) async {
+    if (uri == null || coverPathOf(seriesId) != null) return;
+    if (!_coverFetching.add(seriesId)) return;
+    final client = http.Client();
+    File? partial;
+    try {
+      final dir = _dir ??= await _resolveDir();
+      final response = await client
+          .get(uri)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return;
+      final name = coverFileName(seriesId, response.headers['content-type']);
+      final target = File('${dir.path}/$name');
+      partial = File('${dir.path}/cover_$seriesId.part');
+      await partial.writeAsBytes(response.bodyBytes, flush: true);
+      await partial.rename(target.path);
+      partial = null;
+      // The last chapter may have been removed while this was in flight.
+      if (!_items.values.any((i) => i.seriesId == seriesId)) {
+        await target.delete();
+        return;
+      }
+      _covers[seriesId] = target.path;
+      notifyListeners();
+    } on Object {
+      // Offline, 404 for a series without art, a full disk: all just "no art".
+    } finally {
+      client.close();
+      _coverFetching.remove(seriesId);
+      if (partial != null) {
+        try {
+          if (await partial.exists()) await partial.delete();
+        } on Object {
+          // Swept up by the next load.
+        }
+      }
+    }
+  }
+
+  /// Covers belong to downloaded chapters; once a series has none, its cover
+  /// is storage the listener can neither see nor clear.
+  Future<void> _pruneCovers() async {
+    final keep = {for (final i in _items.values) i.seriesId};
+    final stale = _covers.keys.where((id) => !keep.contains(id)).toList();
+    for (final id in stale) {
+      final f = File(_covers.remove(id)!);
+      try {
+        if (await f.exists()) await f.delete();
+      } on FileSystemException {
+        // A leftover cover is harmless and goes on the next prune.
+      }
+    }
   }
 
   Future<OfflineItem> download({
@@ -83,20 +287,33 @@ class DownloadStore extends ChangeNotifier {
     required Map<String, String> headers,
   }) async {
     if (_items.containsKey(item.id)) return _items[item.id]!;
-    if (_progress.containsKey(item.id)) {
+    if (_active.containsKey(item.id)) {
       throw StateError('Already downloading');
     }
 
-    final dir = _dir ??= await _resolveDir();
-    final target = File('${dir.path}/${item.id}.mp3');
-    final partial = File('${target.path}.part');
-
-    _progress[item.id] = 0;
+    // Claimed before the first await, so a double tap cannot start two
+    // downloads of the same file.
+    _active[item.id] = ActiveDownload(
+      itemId: item.id,
+      seriesId: series.id,
+      title: item.title,
+      seriesTitle: series.title,
+      receivedBytes: 0,
+      totalBytes: item.sizeBytes,
+      startedAt: DateTime.now(),
+    );
+    _cancelled.remove(item.id);
     notifyListeners();
 
     final client = http.Client();
+    _clients[item.id] = client;
     IOSink? sink;
+    File? partial;
     try {
+      final dir = _dir ??= await _resolveDir();
+      final target = File('${dir.path}/${item.id}.mp3');
+      partial = File('${target.path}.part');
+
       final request = http.Request('GET', uri)..headers.addAll(headers);
       final response = await client.send(request);
       if (response.statusCode != 200) {
@@ -105,15 +322,19 @@ class DownloadStore extends ChangeNotifier {
 
       final total = response.contentLength ?? item.sizeBytes;
       var received = 0;
+      final sinceNotify = Stopwatch()..start();
       sink = partial.openWrite();
       await for (final chunk in response.stream) {
+        if (_cancelled.contains(item.id)) break;
         sink.add(chunk);
         received += chunk.length;
-        if (total > 0) {
-          _progress[item.id] = (received / total).clamp(0.0, 0.99);
+        _active[item.id] = _active[item.id]!.withReceived(received, total);
+        if (sinceNotify.elapsed >= _notifyEvery) {
+          sinceNotify.reset();
           notifyListeners();
         }
       }
+      if (_cancelled.contains(item.id)) throw const DownloadCancelled();
       await sink.flush();
       await sink.close();
       sink = null;
@@ -135,18 +356,31 @@ class DownloadStore extends ChangeNotifier {
       );
       _items[item.id] = saved;
       await _persist();
+      // Not awaited: the chapter is downloaded now, whatever the cover does,
+      // and a bulk sweep should move straight on to the next chapter.
+      unawaited(_fetchCover(series.id, series.coverUri(Config.apiBase)));
       return saved;
     } catch (_) {
-      if (await partial.exists()) {
+      if (sink != null) {
+        // Closed before the delete: an open handle can keep the file around.
+        await sink.close();
+        sink = null;
+      }
+      if (partial != null && await partial.exists()) {
         await partial.delete();
       }
+      // A cancel surfaces as whatever the aborted client threw; name it.
+      if (_cancelled.contains(item.id)) throw const DownloadCancelled();
       rethrow;
     } finally {
       if (sink != null) {
         await sink.close();
       }
       client.close();
-      _progress.remove(item.id);
+      _clients.remove(item.id);
+      _cancelled.remove(item.id);
+      _active.remove(item.id);
+      // Always one last notification, whatever the throttle skipped.
       notifyListeners();
     }
   }
@@ -158,6 +392,7 @@ class DownloadStore extends ChangeNotifier {
       if (await f.exists()) await f.delete();
     }
     await _persist();
+    await _pruneCovers();
     notifyListeners();
   }
 
@@ -167,6 +402,7 @@ class DownloadStore extends ChangeNotifier {
   int _bulkTotal = 0;
   int _bulkDone = 0;
   bool _bulkCancelled = false;
+  Set<int> _bulkItemIds = const {};
 
   /// The series currently being pulled down whole, if any.
   int? get bulkSeriesId => _bulkSeriesId;
@@ -211,6 +447,7 @@ class DownloadStore extends ChangeNotifier {
     _bulkSeriesId = series.id;
     _bulkTotal = todo.length;
     _bulkDone = 0;
+    _bulkItemIds = {for (final i in todo) i.id};
     notifyListeners();
     try {
       for (final item in todo) {
@@ -231,12 +468,18 @@ class DownloadStore extends ChangeNotifier {
     } finally {
       _bulkSeriesId = null;
       _bulkCancelled = false;
+      _bulkItemIds = const {};
       notifyListeners();
     }
   }
 
+  /// Stops the sweep now, including the chapter in flight: waiting out a
+  /// 170 MB chapter is not what "Cancel" means.
   void cancelBulk() {
     _bulkCancelled = true;
+    for (final id in _bulkItemIds) {
+      cancel(id);
+    }
     notifyListeners();
   }
 
@@ -260,6 +503,7 @@ class DownloadStore extends ChangeNotifier {
     }
     _items.clear();
     await _persist();
+    await _pruneCovers();
     notifyListeners();
   }
 

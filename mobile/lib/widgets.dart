@@ -264,7 +264,8 @@ class ErrorNote extends StatelessWidget {
 class ProgressLine extends StatelessWidget {
   const ProgressLine({super.key, required this.value, this.height = 3});
 
-  final double value;
+  /// Null animates an indeterminate line, for a download of unknown size.
+  final double? value;
   final double height;
 
   @override
@@ -273,7 +274,7 @@ class ProgressLine extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(999),
       child: LinearProgressIndicator(
-        value: value.clamp(0.0, 1.0),
+        value: value?.clamp(0.0, 1.0),
         minHeight: height,
         backgroundColor: p.lineStrong,
         valueColor: AlwaysStoppedAnimation<Color>(p.accent),

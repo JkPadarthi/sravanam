@@ -21,6 +21,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
 
     private var bridge: MediaBridge? = null
+    private var downloads: DownloadNotifier? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,11 +55,23 @@ class MainActivity : FlutterActivity() {
             EventChannel(messenger, "sravanam/media/events"),
         )
         bridge = b
+
+        val d = DownloadNotifier(applicationContext)
+        // A fresh engine has no downloads running; anything still shown is a
+        // leftover from a process that died before it could clear.
+        d.clear()
+        MethodChannel(messenger, "sravanam/downloads").setMethodCallHandler(d)
+        downloads = d
     }
 
     override fun onDestroy() {
         bridge?.release()
         bridge = null
+        // The engine, and every download in its isolate, goes with this activity
+        // while the process may live on for playback: say so instead of leaving
+        // "Downloading" frozen in the shade.
+        downloads?.clear()
+        downloads = null
         super.onDestroy()
     }
 }

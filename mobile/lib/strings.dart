@@ -269,6 +269,17 @@ String clock(double seconds) {
   return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
 }
 
+/// `840 KB`, `12.3 MB`, `170 MB`, `1.25 GB`. One decimal under 100 MB, because
+/// a download crawling from 12 to 13 MB should visibly move.
+String humanSize(int bytes) {
+  const mb = 1024 * 1024;
+  if (bytes <= 0) return '0 MB';
+  if (bytes < mb) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  if (bytes < 100 * mb) return '${(bytes / mb).toStringAsFixed(1)} MB';
+  if (bytes < 1024 * mb) return '${(bytes / mb).toStringAsFixed(0)} MB';
+  return '${(bytes / (1024 * mb)).toStringAsFixed(2)} GB';
+}
+
 /// One place to get strings from, so screens read `s('home')`.
 extension StringsX on BuildContext {
   S get s => _SravanamStrings.of(this);

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'config.dart';
+import 'download_notifications.dart';
 import 'downloads.dart';
 import 'library_view.dart';
 import 'models.dart';
@@ -32,7 +33,12 @@ class AppState extends ChangeNotifier {
     );
     playback.addListener(notifyListeners);
     downloads.addListener(notifyListeners);
+    // Owned here, next to the store, so a download started from any screen
+    // shows in the shade.
+    _downloadNotifier = DownloadNotifier(downloads)..start();
   }
+
+  late final DownloadNotifier _downloadNotifier;
 
   static const String _kToken = 'auth.token';
   static const String _kUser = 'auth.user';
@@ -463,6 +469,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _downloadNotifier.stop();
     playback.dispose();
     downloads.dispose();
     super.dispose();

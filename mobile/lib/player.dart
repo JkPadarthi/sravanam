@@ -11,6 +11,10 @@ import 'native_player.dart';
 
 enum SleepMode { off, timed, endOfEpisode }
 
+/// The cached cover wins: Media3 fetches artwork itself, and with the phone
+/// offline the remote URL leaves the notification and lock screen blank.
+String? artUriFor({Uri? local, Uri? remote}) => (local ?? remote)?.toString();
+
 /// The queue and the listener-facing state.
 ///
 /// The audio engine is NOT here any more: a Media3 MediaSessionService owns
@@ -155,7 +159,13 @@ class PlaybackService extends ChangeNotifier {
   }
 
   Map<String, Object?> _payload(Item item, {String? url}) {
-    final art = _series?.coverUri(Config.apiBase)?.toString();
+    final s = _series;
+    final art = s == null
+        ? null
+        : artUriFor(
+            local: downloads.coverUriOf(s.id),
+            remote: s.coverUri(Config.apiBase),
+          );
     return {
       'id': '${item.id}',
       'url': _localUri(item.id) ?? url ?? api.streamUri(item.id).toString(),

@@ -82,6 +82,11 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-session:$media3")
     implementation("androidx.media3:media3-datasource:$media3")
+
+    // NotificationCompat for the download notification. Media3 pulls androidx.core
+    // in at runtime, but compiling against a transitive dependency breaks the day
+    // Media3 changes its own; declared, it is ours.
+    implementation("androidx.core:core-ktx:1.13.1")
 }
 
 flutter {

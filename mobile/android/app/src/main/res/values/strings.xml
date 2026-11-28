@@ -2,4 +2,5 @@
 <resources>
     <!-- Shown in Android Settings > Apps > Sravanam > Notifications. -->
     <string name="playback_channel_name">Playback</string>
+    <string name="downloads_channel_name">Downloads</string>
 </resources>

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'downloads.dart';
 import 'models.dart';
 import 'scope.dart';
 import 'screens/player_screen.dart';
@@ -129,20 +130,13 @@ Future<void> downloadItem(BuildContext context, {required Series series, require
       headers: state.api.mediaHeaders,
     );
     if (context.mounted) showSnack(context, '${item.title} — downloaded');
+  } on DownloadCancelled {
+    // The listener asked for it; a "failed" snack would be wrong.
   } on ApiException catch (e) {
     if (context.mounted) showSnack(context, e.friendly);
   } on Exception {
     if (context.mounted) showSnack(context, 'Download failed. Try again.');
   }
-}
-
-String humanSize(int bytes) {
-  if (bytes <= 0) return '0 MB';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
-  if (bytes < 1024 * 1024 * 1024) {
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MB';
-  }
-  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
 
 /// Pulls down every chapter of a series — the whole kanda or parvam.
