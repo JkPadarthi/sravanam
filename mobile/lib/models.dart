@@ -144,6 +144,7 @@ class Resume {
     required this.updatedAt,
     required this.item,
     required this.seriesTitle,
+    this.finishedFlag = false,
   });
 
   final int itemId;
@@ -151,6 +152,9 @@ class Resume {
   final DateTime updatedAt;
   final Item item;
   final String seriesTitle;
+
+  /// The server's verdict, authoritative when present.
+  final bool finishedFlag;
 
   double get fraction {
     if (item.durationS <= 0) return 0;
@@ -161,7 +165,16 @@ class Resume {
   /// point. The web client records exactly `duration` when a chapter ends, so
   /// these exist in the database — and resuming one plays silence.
   bool get finished =>
-      item.durationS > 0 && positionS >= item.durationS - 20;
+      finishedFlag || (item.durationS > 0 && positionS >= item.durationS - 20);
+
+  Resume copyWith({double? positionS, bool? finishedFlag}) => Resume(
+    itemId: itemId,
+    positionS: positionS ?? this.positionS,
+    updatedAt: DateTime.now(),
+    item: item,
+    seriesTitle: seriesTitle,
+    finishedFlag: finishedFlag ?? this.finishedFlag,
+  );
 
   factory Resume.fromJson(Map<String, dynamic> j) => Resume(
     itemId: _ii(j['item_id']),
@@ -171,6 +184,7 @@ class Resume {
         DateTime.now(),
     item: Item.fromJson(j['item'] as Map<String, dynamic>),
     seriesTitle: (j['series_title'] as String?) ?? '',
+    finishedFlag: j['finished'] == true,
   );
 }
 

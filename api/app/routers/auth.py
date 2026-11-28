@@ -45,3 +45,38 @@ def login(body: schemas.LoginIn, db: Session = Depends(get_db)):
 @router.get("/me", response_model=schemas.UserOut)
 def me(user: models.User = Depends(get_current_user)):
     return user
+
+
+@router.delete("/me")
+def delete_me(
+    user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Delete the account and everything that points at it.
+
+    Google Play requires an in-app route to account deletion, and it must really
+    delete: listening positions, download grants and requests all go with the
+    user, plus any billing rows that reference them.
+    """
+    uid = user.id
+    db.query(models.Progress).filter(models.Progress.user_id == uid).delete()
+    db.query(models.Download).filter(models.Download.user_id == uid).delete()
+    db.query(models.Request).filter(models.Request.user_id == uid).delete()
+
+    sub_ids = [
+        row[0]
+        for row in db.query(models.Subscription.id)
+        .filter(models.Subscription.user_id == uid)
+        .all()
+    ]
+    if sub_ids:
+        db.query(models.Payment).filter(
+            models.Payment.subscription_id.in_(sub_ids)
+        ).delete(synchronize_session=False)
+        db.query(models.Subscription).filter(
+            models.Subscription.id.in_(sub_ids)
+        ).delete(synchronize_session=False)
+
+    db.delete(user)
+    db.commit()
+    return {"ok": True, "deleted_user_id": uid}

@@ -1,10 +1,10 @@
 package com.jkpadarthi.sravanam
 
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 
 /**
- * Plain FlutterActivity. This extended audio_service's AudioServiceActivity
- * while the background media service was wired up; that layer is removed for
- * now (see pubspec.yaml), so the host activity goes back to the default.
+ * AudioServiceActivity, not FlutterActivity: audio_service needs the host
+ * activity to cooperate with its media service, otherwise the service never
+ * comes up and the first setAudioSources() fails.
  */
-class MainActivity : FlutterActivity()
+class MainActivity : AudioServiceActivity()

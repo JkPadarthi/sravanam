@@ -161,6 +161,92 @@ class DownloadStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ------------------------------------------------- whole kanda / parvam
+
+  int? _bulkSeriesId;
+  int _bulkTotal = 0;
+  int _bulkDone = 0;
+  bool _bulkCancelled = false;
+
+  /// The series currently being pulled down whole, if any.
+  int? get bulkSeriesId => _bulkSeriesId;
+
+  bool isBulkActiveFor(int seriesId) => _bulkSeriesId == seriesId;
+
+  int get bulkDone => _bulkDone;
+
+  int get bulkTotal => _bulkTotal;
+
+  double get bulkProgress => _bulkTotal == 0 ? 0 : _bulkDone / _bulkTotal;
+
+  /// Bytes still to fetch for [items]: the honest number for a "Download all"
+  /// button, because half a kanda may already be on the phone.
+  int pendingBytes(List<Item> items) {
+    var total = 0;
+    for (final item in items) {
+      if (!isDownloaded(item.id)) total += item.sizeBytes;
+    }
+    return total;
+  }
+
+  int downloadedCount(List<Item> items) =>
+      items.where((i) => isDownloaded(i.id)).length;
+
+  /// Downloads every chapter of [items] that is not on the phone yet, one at a
+  /// time, skipping failures instead of aborting the whole kanda.
+  ///
+  /// Only one bulk job runs at once: two parallel sweeps on a phone network just
+  /// halve each other's speed.
+  Future<void> downloadSeries({
+    required Series series,
+    required List<Item> items,
+    required Uri Function(int itemId) uriFor,
+    required Map<String, String> headers,
+  }) async {
+    if (_bulkSeriesId != null) return;
+    final todo = items.where((i) => !isDownloaded(i.id)).toList();
+    if (todo.isEmpty) return;
+
+    _bulkCancelled = false;
+    _bulkSeriesId = series.id;
+    _bulkTotal = todo.length;
+    _bulkDone = 0;
+    notifyListeners();
+    try {
+      for (final item in todo) {
+        if (_bulkCancelled) break;
+        try {
+          await download(
+            item: item,
+            series: series,
+            uri: uriFor(item.id),
+            headers: headers,
+          );
+          _bulkDone++;
+        } on Object {
+          // One unreachable chapter must not strand the other 48.
+        }
+        notifyListeners();
+      }
+    } finally {
+      _bulkSeriesId = null;
+      _bulkCancelled = false;
+      notifyListeners();
+    }
+  }
+
+  void cancelBulk() {
+    _bulkCancelled = true;
+    notifyListeners();
+  }
+
+  /// Removes every downloaded chapter of a series.
+  Future<void> removeSeries(List<Item> items) async {
+    for (final item in items) {
+      if (isDownloaded(item.id)) await remove(item.id);
+    }
+  }
+
   Future<void> clear() async {
     for (final item in _items.values) {
       final f = File(item.path);

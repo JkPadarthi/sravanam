@@ -252,16 +252,29 @@ class Api {
         .toList();
   }
 
-  Future<void> putProgress(int itemId, double positionS) async {
+  Future<void> putProgress(
+    int itemId,
+    double positionS, {
+    bool finished = false,
+  }) async {
     await _send(
       'PUT',
       '/progress/$itemId',
-      body: {'position_s': positionS.isNegative ? 0 : positionS},
+      body: {
+        'position_s': positionS.isNegative ? 0 : positionS,
+        'finished': finished,
+      },
     );
   }
 
   Future<void> clearProgress(int itemId) async {
     await _send('DELETE', '/progress/$itemId');
+  }
+
+  /// Google Play requires account deletion from inside the app. The server
+  /// removes the user and every row that points at them.
+  Future<void> deleteAccount() async {
+    await _send('DELETE', '/auth/me');
   }
 
   // ------------------------------------------------------------ requests

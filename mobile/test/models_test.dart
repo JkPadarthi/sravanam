@@ -5,6 +5,46 @@ import 'package:sravanam/models.dart';
 /// (`GET /catalog/series`, `/catalog/series/1`, `/progress`, `/requests/mine`).
 /// If the API changes shape, this test is the first thing that should fail.
 void main() {
+  test('a finished chapter is read from the server flag, not guessed', () {
+    final started = Resume.fromJson({
+      'item_id': 297,
+      'position_s': 120.0,
+      'finished': false,
+      'updated_at': '2026-11-28T02:00:00+00:00',
+      'item': {
+        'id': 297,
+        'series_id': 21,
+        'title': 'Bala Kanda — 1',
+        'index_no': 1,
+        'duration_s': 7200.0,
+        'size_bytes': 1,
+      },
+      'series_title': 'Bala Kanda',
+    });
+    expect(started.finished, isFalse);
+    // copyWith lets the app mark it finished locally without losing the position.
+    expect(started.copyWith(finishedFlag: true).finished, isTrue);
+    expect(started.copyWith(finishedFlag: true).positionS, 120.0);
+  });
+
+  test('an old server without the flag still detects a finished chapter', () {
+    final parked = Resume.fromJson({
+      'item_id': 298,
+      'position_s': 8054.0,
+      'updated_at': '2026-11-28T02:00:00+00:00',
+      'item': {
+        'id': 298,
+        'series_id': 21,
+        'title': 'Bala Kanda — 2',
+        'index_no': 2,
+        'duration_s': 8054.0,
+        'size_bytes': 1,
+      },
+      'series_title': 'Bala Kanda',
+    });
+    expect(parked.finished, isTrue);
+  });
+
   test('Series parses the list payload and resolves a relative cover', () {
     final series = Series.fromJson({
       'id': 1,

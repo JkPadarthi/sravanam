@@ -4,7 +4,15 @@ from fastapi.staticfiles import StaticFiles
 
 from app import models  # noqa: F401
 from app.config import settings
-from app.routers import admin, auth, catalog, media, progress, request as requests_router
+from app.routers import (
+    admin,
+    auth,
+    catalog,
+    legal,
+    media,
+    progress,
+    request as requests_router,
+)
 
 app = FastAPI(title=settings.app_name, version="0.2.0")
 
@@ -28,6 +36,8 @@ app.include_router(media.router)
 app.include_router(progress.router)
 app.include_router(requests_router.router)
 app.include_router(admin.router)
+# Play Store requires a reachable privacy policy and an account-deletion route.
+app.include_router(legal.router)
 
 # Browser web player (single-page app) served from the same port.
 # Mounted LAST so /auth, /catalog, /media, /docs etc. keep winning.

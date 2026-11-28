@@ -104,18 +104,26 @@ class _SeriesScreenState extends State<SeriesScreen> {
                     final startPosition = startIndex < detail.items.length
                         ? state.positionOf(detail.items[startIndex].id)
                         : 0.0;
-                    return _Header(
-                      series: detail.series,
-                      baseUrl: state.baseUrl,
-                      itemCount: detail.items.length,
-                      actionLabel: startPosition > 0 ? s('resume') : s('play'),
-                      onPlay: () => playItem(
-                        context,
-                        series: detail.series,
-                        items: detail.items,
-                        index: startIndex,
-                        startAt: startPosition,
-                      ),
+                    return Column(
+                      children: [
+                        _Header(
+                          series: detail.series,
+                          baseUrl: state.baseUrl,
+                          itemCount: detail.items.length,
+                          actionLabel: startPosition > 0 ? s('resume') : s('play'),
+                          onPlay: () => playItem(
+                            context,
+                            series: detail.series,
+                            items: detail.items,
+                            index: startIndex,
+                            startAt: startPosition,
+                          ),
+                        ),
+                        _BulkDownloadBar(
+                          series: detail.series,
+                          items: detail.items,
+                        ),
+                      ],
                     );
                   }
                   final item = detail.items[index - 1];
@@ -323,6 +331,99 @@ class _EpisodeRow extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One row for the whole kanda/parvam: how big it is, how much of it is already
+/// on the phone, and a single tap to fetch the rest (or cancel mid-way).
+class _BulkDownloadBar extends StatelessWidget {
+  const _BulkDownloadBar({required this.series, required this.items});
+
+  final Series series;
+  final List<Item> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final p = Pal.of(context);
+    final s = context.s;
+    final downloads = state.downloads;
+
+    if (items.isEmpty) return const SizedBox.shrink();
+
+    final active = downloads.isBulkActiveFor(series.id);
+    final done = downloads.downloadedCount(items);
+    final all = done == items.length;
+    final pending = downloads.pendingBytes(items);
+
+    final label = active
+        ? '${s('downloadingAll')} ${downloads.bulkDone}/${downloads.bulkTotal}'
+        : all
+        ? s('allDownloaded')
+        : '${s('downloadAll')} · ${items.length - done} chapters · ${humanSize(pending)}';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: p.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  all
+                      ? Icons.offline_pin_rounded
+                      : Icons.download_for_offline_outlined,
+                  size: 19,
+                  color: all ? p.good : p.ink2,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: T.body(13, color: p.ink, wght: 560),
+                  ),
+                ),
+                if (active)
+                  TextButton(
+                    onPressed: downloads.cancelBulk,
+                    child: Text(s('cancelBulk')),
+                  )
+                else if (all)
+                  TextButton(
+                    onPressed: () => downloads.removeSeries(items),
+                    child: Text(s('remove')),
+                  )
+                else
+                  TextButton(
+                    onPressed: () =>
+                        downloadWholeSeries(context, series: series, items: items),
+                    child: Text(s('downloadAll')),
+                  ),
+              ],
+            ),
+            if (active) ...[
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: downloads.bulkProgress,
+                  minHeight: 4,
+                  backgroundColor: p.line,
+                  valueColor: AlwaysStoppedAnimation<Color>(p.accent),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );

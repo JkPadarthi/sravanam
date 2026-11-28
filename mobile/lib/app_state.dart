@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
@@ -29,9 +32,67 @@ class AppState extends ChangeNotifier {
       onSaveProgress: _saveProgress,
       onFinished: _finishItem,
       onNotice: _playbackNotice,
+      readyGate: () => backgroundReady,
     );
     playback.addListener(notifyListeners);
     downloads.addListener(notifyListeners);
+    // Started immediately, but the engine never waits on it for more than its
+    // own timeout — a media session is an enhancement, not a prerequisite.
+    unawaited(_initBackground());
+  }
+
+  final Completer<void> _bgGate = Completer<void>();
+
+  /// Resolves when the media session has settled either way.
+  Future<void> get backgroundReady => _bgGate.future;
+
+  /// True when the lock screen / notification layer came up.
+  bool backgroundSession = false;
+
+  /// Why it did not, for Settings → Playback diagnostics.
+  String? backgroundError;
+
+  Future<void> _initBackground() async {
+    // A media session exists on phones only. Skipping elsewhere also keeps the
+    // widget tests (which run on the host) from touching a platform service.
+    if (!(Platform.isAndroid || Platform.isIOS)) {
+      if (!_bgGate.isCompleted) _bgGate.complete();
+      return;
+    }
+    try {
+      await JustAudioBackground.init(
+        androidNotificationChannelId: 'com.jkpadarthi.sravanam.playback',
+        androidNotificationChannelName: 'Sravanam',
+        androidNotificationOngoing: true,
+        // Keeping the notification after pause means the listener can resume
+        // from the lock screen instead of relaunching the app.
+        androidStopForegroundOnPause: false,
+      ).timeout(const Duration(seconds: 10));
+      backgroundSession = true;
+    } on Exception catch (e) {
+      // TimeoutException is an Exception too, so one clause covers both a
+      // refusal and a hang.
+      backgroundSession = false;
+      backgroundError = e is TimeoutException ? 'timed out: $e' : '$e';
+    } finally {
+      if (!_bgGate.isCompleted) _bgGate.complete();
+      notifyListeners();
+    }
+    await _askNotificationPermission();
+  }
+
+  /// Android 13+ hides the media notification unless POST_NOTIFICATIONS is
+  /// granted; the foreground service still runs, the shade row does not appear.
+  Future<void> _askNotificationPermission() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final status = await Permission.notification.status;
+      if (status.isDenied && !status.isPermanentlyDenied) {
+        await Permission.notification.request();
+      }
+    } on Exception catch (_) {
+      // Denied is a valid answer; playback works without the notification.
+    }
   }
 
   static const String _kToken = 'auth.token';
@@ -39,6 +100,7 @@ class AppState extends ChangeNotifier {
   static const String _kTheme = 'pref.theme';
   static const String _kLang = 'pref.lang';
   static const String _kLibSort = 'pref.libsort';
+  static const String _kQueue = 'queue.snapshot';
 
   late final Api api;
   final DownloadStore downloads = DownloadStore();
@@ -85,6 +147,56 @@ class AppState extends ChangeNotifier {
 
   // -------------------------------------------------------------- lifecycle
 
+  /// Writes the queue's shape (series, chapter, position) so a relaunch can put the
+  /// listener back mid-discourse instead of at the shelf. Cheap: a few strings.
+  Future<void> _persistQueueSnapshot() async {
+    final prefs = _prefs;
+    final s = playback.series;
+    final item = playback.current;
+    if (prefs == null || s == null || item == null) return;
+    final positionS = positionOf(item.id);
+    await prefs.setString(
+      _kQueue,
+      jsonEncode({
+        'series_id': s.id,
+        'item_id': item.id,
+        'index': playback.index,
+        'position_s': positionS,
+        'at': DateTime.now().toIso8601String(),
+      }),
+    );
+  }
+
+  /// Restores the last queue into the player, loaded but paused. A restore that
+  /// fails (offline, chapter gone) is silently skipped: opening the library is
+  /// never blocked by it.
+  Future<void> restoreLastQueue() async {
+    final raw = _prefs?.getString(_kQueue);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final j = jsonDecodeMap(raw);
+      final seriesId = (j['series_id'] as num?)?.toInt();
+      final index = (j['index'] as num?)?.toInt() ?? 0;
+      final positionS = (j['position_s'] as num?)?.toDouble() ?? 0;
+      if (seriesId == null) return;
+      // Older than a week is stale enough to ignore.
+      final at = DateTime.tryParse((j['at'] as String?) ?? '');
+      if (at != null && DateTime.now().difference(at).inDays > 7) return;
+
+      final detail = detailOf(seriesId) ?? await loadSeries(seriesId);
+      if (detail.items.isEmpty) return;
+      await playback.openSeries(
+        series: detail.series,
+        items: detail.items,
+        index: index,
+        startAt: positionS,
+        autoplay: false,
+      );
+    } on Object {
+      // Nothing to restore, or nothing to restore it from.
+    }
+  }
+
   Future<void> boot() async {
     final prefs = await SharedPreferences.getInstance();
     _prefs = prefs;
@@ -114,6 +226,7 @@ class AppState extends ChangeNotifier {
         user = await api.me();
         await persistUser();
         await loadLibrary();
+        unawaited(restoreLastQueue());
       } on ApiException catch (e) {
         if (e.unauthorized) {
           await signOut();
@@ -150,6 +263,13 @@ class AppState extends ChangeNotifier {
     await persistUser();
     notifyListeners();
     await loadLibrary();
+  }
+
+  /// Removes the account on the server, then clears the local session. Play
+  /// Store policy: available inside the app, and it must actually delete.
+  Future<void> deleteAccount() async {
+    await api.deleteAccount();
+    await signOut();
   }
 
   Future<void> signOut() async {
@@ -265,17 +385,12 @@ class AppState extends ChangeNotifier {
       resume = resume
           .map(
             (r) => r.itemId == itemId
-                ? Resume(
-                    itemId: r.itemId,
-                    positionS: positionS,
-                    updatedAt: DateTime.now(),
-                    item: r.item,
-                    seriesTitle: r.seriesTitle,
-                  )
+                ? r.copyWith(positionS: positionS, finishedFlag: false)
                 : r,
           )
           .toList();
     }
+    unawaited(_persistQueueSnapshot());
     try {
       await api.putProgress(itemId, positionS);
     } on ApiException {
@@ -284,14 +399,34 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// A finished chapter keeps its row and gets the server's `finished` flag —
+  /// deleting the row is what used to make a chapter look unheard, then silent.
   Future<void> _finishItem(int itemId) async {
+    final detail = _detailForItem(itemId);
+    final existing = resume.where((r) => r.itemId == itemId).firstOrNull;
+    final durationS = existing?.item.durationS ?? detail?.item.durationS ?? 0;
+    final positionS = existing?.positionS ?? durationS;
+    final item = existing?.item ?? detail?.item;
+
     _positions.remove(itemId);
-    resume = resume.where((r) => r.itemId != itemId).toList();
+    if (item != null) {
+      final marked = Resume(
+        itemId: itemId,
+        positionS: positionS <= 0 ? durationS : positionS,
+        updatedAt: DateTime.now(),
+        item: item,
+        seriesTitle: existing?.seriesTitle ?? detail?.series.title ?? '',
+        finishedFlag: true,
+      );
+      resume = [marked, ...resume.where((r) => r.itemId != itemId)];
+    }
     notifyListeners();
     try {
-      await api.clearProgress(itemId);
+      // The server would derive this from the position too; sending the flag
+      // makes the intent explicit.
+      await api.putProgress(itemId, positionS, finished: true);
     } on ApiException {
-      // Same reasoning as above.
+      // Offline listening is legitimate; the next save carries it back.
     }
   }
 

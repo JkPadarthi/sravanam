@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Build the Sravanam Flutter client on jengas (x86_64 WSL2) and fetch the APK.
 #
-#   ./mobile/build-apk.sh              # release, split per ABI (what you sideload)
+#   ./mobile/build-apk.sh              # release APKs (what you sideload) + the AAB
 #   ./mobile/build-apk.sh --debug      # debug build, for flutter logs
+#
+# The .aab is what Google Play takes; the APKs are what you install by hand.
 #
 # iOS needs macOS: run `flutter build ios` from the MacBook Air, which is why the
 # Dart code lives here and the platform folders are generated per host.
@@ -73,4 +75,28 @@ if [ -n "$ACTUAL" ] && [ "$ACTUAL" != "$VERSION" ]; then
 fi
 
 ls -lh "$NAMED"
+
+# ---- Play Store artifact ----
+if [ "$MODE" != "--debug" ]; then
+  echo "==> building appbundle"
+  ssh "$HOST" "rm -f ~/sravanam-bundle.log; cd ~/$REMOTE && setsid nohup env \\
+      PATH=\$HOME/flutter/bin:\$HOME/android-build/tools/jdk17/bin:\$PATH \\
+      JAVA_HOME=\$HOME/android-build/tools/jdk17 \\
+      ANDROID_HOME=\$HOME/android-build/sdk \\
+      ANDROID_SDK_ROOT=\$HOME/android-build/sdk \\
+      flutter build appbundle --release --no-shrink > ~/sravanam-bundle.log 2>&1 < /dev/null & \\
+    for i in \$(seq 1 180); do sleep 5; \\
+      grep -q 'Built build/app/outputs' ~/sravanam-bundle.log && break; \\
+      grep -qE 'FAILURE|Error: ' ~/sravanam-bundle.log && break; \\
+    done; tail -4 ~/sravanam-bundle.log"
+  if ssh "$HOST" "grep -q 'Built build/app/outputs/bundle' ~/sravanam-bundle.log"; then
+    scp -q "$HOST:~/$REMOTE/build/app/outputs/bundle/release/app-release.aab" \
+      "$DOWNLOADS/sravanam-v${VERSION}.aab"
+    ls -lh "$DOWNLOADS/sravanam-v${VERSION}.aab"
+  else
+    echo "!! AAB BUILD FAILED (the APK above is still fine)" >&2
+    ssh "$HOST" "grep -E '^e: |error:|What went wrong' ~/sravanam-bundle.log | head -20" >&2 || true
+  fi
+fi
+
 echo "==> install: adb install -r $NAMED"

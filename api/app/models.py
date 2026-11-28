@@ -60,6 +60,9 @@ class Progress(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), primary_key=True)
     position_s: Mapped[float] = mapped_column(Float, default=0.0)
+    # A finished chapter keeps its row: the position is evidence of how far the
+    # listener got, and deleting it is what made a chapter look unheard-then-silent.
+    finished: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 

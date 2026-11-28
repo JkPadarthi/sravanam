@@ -61,11 +61,15 @@ class ItemOut(BaseModel):
 
 class ProgressIn(BaseModel):
     position_s: float = Field(ge=0)
+    # The client may assert completion; the server also derives it from the
+    # position, so a client that never sends this still records finished chapters.
+    finished: bool = False
 
 
 class ProgressOut(BaseModel):
     item_id: int
     position_s: float
+    finished: bool = False
     updated_at: datetime
     item: ItemOut
     series_title: str

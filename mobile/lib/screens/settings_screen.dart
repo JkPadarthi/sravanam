@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../api.dart';
 import '../config.dart';
 import '../scope.dart';
 import '../strings.dart';
@@ -267,6 +269,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: Text(s('signOut')),
           ),
 
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              TextButton(
+                onPressed: () => _open(
+                  '${Config.apiBase}/privacy',
+                ),
+                child: Text(s('privacy')),
+              ),
+              TextButton(
+                onPressed: () => _open(
+                  '${Config.apiBase}/delete-account',
+                ),
+                child: Text(s('dataDeletion')),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 18),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: Text(s('deleteAccount')),
+                  content: Text(s('deleteAccountBody')),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: Text(s('cancel')),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFB3261E),
+                      ),
+                      onPressed: () => Navigator.of(context).pop(true),
+                      child: Text(s('deleteAccountConfirm')),
+                    ),
+                  ],
+                ),
+              );
+              if (ok != true) return;
+              try {
+                await state.deleteAccount();
+                if (!context.mounted) return;
+                Navigator.of(context).maybePop();
+              } on ApiException catch (e) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(e.friendly)));
+              }
+            },
+            icon: const Icon(Icons.person_remove_outlined, size: 18),
+            label: Text(s('deleteAccount')),
+          ),
+
           const SizedBox(height: 26),
           _Label('Playback diagnostics'),
           Container(
@@ -290,6 +348,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 Text(
                   'Last load: ${state.playback.lastLoadFailure ?? 'ok'}',
+                  style: T.body(12, color: p.ink3, height: 1.4),
+                ),
+                Text(
+                  '${s('lockScreen')}: '
+                  '${state.backgroundSession ? 'active' : 'off — ${state.backgroundError ?? 'not started'}'}',
                   style: T.body(12, color: p.ink3, height: 1.4),
                 ),
                 if (_probe != null) ...[
@@ -354,6 +417,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _open(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(url)));
+    }
   }
 
   static String _size(int bytes) {

@@ -7,6 +7,16 @@ from app.deps import get_current_user
 
 router = APIRouter(prefix="/progress", tags=["progress"])
 
+# A chapter within this many seconds of its end counts as finished. Two hours of
+# pravachanam rarely ends exactly on the last frame, and the last seconds are
+# usually silence.
+END_TOLERANCE_S = 20.0
+MIN_FINISHABLE_S = 60.0
+
+
+def _reached_end(duration_s: float, position_s: float) -> bool:
+    return duration_s >= MIN_FINISHABLE_S and position_s >= duration_s - END_TOLERANCE_S
+
 
 @router.get("", response_model=list[schemas.ProgressOut])
 def get_all(
@@ -27,6 +37,7 @@ def get_all(
         schemas.ProgressOut(
             item_id=p.item_id,
             position_s=p.position_s,
+            finished=p.finished,
             updated_at=p.updated_at,
             item=schemas.ItemOut.model_validate(item),
             series_title=series_title,
@@ -42,16 +53,26 @@ def set_progress(
     user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if db.get(models.Item, item_id) is None:
+    item = db.get(models.Item, item_id)
+    if item is None:
         raise HTTPException(404, "Item not found")
+    finished = body.finished or _reached_end(item.duration_s, body.position_s)
     row = db.get(models.Progress, (user.id, item_id))
     if row:
         row.position_s = body.position_s
+        row.finished = finished
         row.updated_at = models.utcnow()  # bump even if the position is unchanged
     else:
-        db.add(models.Progress(user_id=user.id, item_id=item_id, position_s=body.position_s))
+        db.add(
+            models.Progress(
+                user_id=user.id,
+                item_id=item_id,
+                position_s=body.position_s,
+                finished=finished,
+            )
+        )
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "finished": finished}
 
 
 @router.delete("/{item_id}")
@@ -60,7 +81,8 @@ def clear_progress(
     user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Forget a resume position (e.g. the episode was finished)."""
+    """Forget a position entirely. Finishing no longer deletes — it sets the flag —
+    so this is only for "start this chapter over"."""
     row = db.get(models.Progress, (user.id, item_id))
     if row:
         db.delete(row)

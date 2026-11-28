@@ -1,10 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 
 import 'api.dart';
+import 'config.dart';
 import 'downloads.dart';
 import 'models.dart';
 
@@ -15,6 +17,11 @@ enum SleepMode { off, timed, endOfEpisode }
 /// One `setAudioSources` call for the whole series gives gapless next/previous
 /// and lets the lock screen see the full queue; a downloaded episode swaps in a
 /// local file source, everything else streams with the Authorization header.
+///
+/// The engine itself is created lazily, *after* the media session has settled
+/// (`readyGate`). just_audio_background requires `JustAudioBackground.init()` to
+/// have run before the first AudioPlayer exists, so nothing in this class may
+/// touch the engine during construction.
 class PlaybackService extends ChangeNotifier {
   PlaybackService({
     required this.api,
@@ -22,9 +29,8 @@ class PlaybackService extends ChangeNotifier {
     required this.onSaveProgress,
     required this.onFinished,
     this.onNotice,
-  }) {
-    _wire();
-  }
+    this.readyGate,
+  });
 
   final Api api;
   final DownloadStore downloads;
@@ -40,10 +46,17 @@ class PlaybackService extends ChangeNotifier {
   /// "finished this series" line at the end.
   final void Function(String key, String? arg)? onNotice;
 
-  /// Created on first use. Nothing in the app touches the audio engine until a
-  /// listener presses play, so a slow or broken platform layer cannot affect
-  /// start-up.
-  late final AudioPlayer player = AudioPlayer();
+  /// Resolves once JustAudioBackground.init() has settled — successfully or not.
+  /// Playback never waits on it longer than [ensureEngine]'s timeout.
+  final Future<void> Function()? readyGate;
+
+  AudioPlayer? _engine;
+
+  /// True once the platform player exists.
+  bool get engineReady => _engine != null;
+
+  /// Only valid after [ensureEngine]; every method that touches audio calls it.
+  AudioPlayer get player => _engine!;
 
   List<Item> _queue = const [];
   Series? _series;
@@ -66,6 +79,7 @@ class PlaybackService extends ChangeNotifier {
   Duration? _sleepTotal;
   Duration? _sleepRemaining;
   SleepMode _sleepMode = SleepMode.off;
+  double _speed = 1.0;
 
   List<StreamSubscription<dynamic>> _subs = const [];
   bool _disposed = false;
@@ -79,8 +93,8 @@ class PlaybackService extends ChangeNotifier {
   /// only then can "you have finished this series" be true.
   bool _fullSeries = false;
 
-  /// Items already reported finished, so the 10 s heartbeat cannot fire the same
-  /// DELETE over and over after a chapter ends.
+  /// Items already reported finished, so the heartbeat cannot fire the same
+  /// report over and over after a chapter ends.
   final Set<int> _reportedFinished = {};
 
   List<Item> get queue => List.unmodifiable(_queue);
@@ -98,13 +112,13 @@ class PlaybackService extends ChangeNotifier {
     return _queue[i];
   }
 
-  bool get isPlaying => player.playing;
+  bool get isPlaying => _engine?.playing ?? false;
 
   SleepMode get sleepMode => _sleepMode;
 
   Duration? get sleepRemaining => _sleepRemaining;
 
-  double get speed => player.speed;
+  double get speed => _speed;
 
   /// Why the last playback attempt failed, if it did. Shown in Settings →
   /// Playback diagnostics, because a phone has no console.
@@ -121,9 +135,28 @@ class PlaybackService extends ChangeNotifier {
     return item != null && downloads.isDownloaded(item.id);
   }
 
+  /// Creates the platform player, but only once the media session has settled.
+  /// If the session never comes up this still returns: audio in the app must not
+  /// depend on the notification layer.
+  Future<void> ensureEngine() async {
+    if (_engine != null) return;
+    final gate = readyGate;
+    if (gate != null) {
+      try {
+        await gate().timeout(const Duration(seconds: 12));
+      } on Exception catch (_) {
+        // Fall through and play without a media session.
+      }
+    }
+    if (_engine != null || _disposed) return;
+    _engine = AudioPlayer();
+    _wire();
+  }
+
   void _wire() {
+    final p = player;
     _subs = [
-      player.currentIndexStream.listen((idx) {
+      p.currentIndexStream.listen((idx) {
         if (idx == null) return;
         if (idx == _index) return;
         final previous = _index >= 0 && _index < _queue.length ? _queue[_index] : null;
@@ -132,9 +165,9 @@ class PlaybackService extends ChangeNotifier {
         _lastPosition = Duration.zero;
         _lastDuration = null;
         _userSkipped = false;
-        // Only an episode that actually ran to its end is forgotten. Skipping
+        // Only an episode that actually ran to its end is finished. Skipping
         // (or the player shuffling indices while a new queue loads) must never
-        // erase a resume position — that was deleting episodes nobody heard.
+        // change the listener's record — that was deleting episodes nobody heard.
         if (finished && previous != null) {
           unawaited(onFinished(previous.id));
         }
@@ -143,15 +176,15 @@ class PlaybackService extends ChangeNotifier {
         }
         _notify();
       }),
-      player.positionStream.listen((pos) => _lastPosition = pos),
-      player.durationStream.listen((d) {
+      p.positionStream.listen((pos) => _lastPosition = pos),
+      p.durationStream.listen((d) {
         if (d != null && d > Duration.zero) _lastDuration = d;
       }),
-      player.errorStream.listen((e) {
+      p.errorStream.listen((e) {
         _lastError = '${e.code}: ${e.message}';
         _notify();
       }),
-      player.playerStateStream.listen((state) {
+      p.playerStateStream.listen((state) {
         if (state.processingState == ProcessingState.completed) {
           _onQueueCompleted();
         }
@@ -160,13 +193,14 @@ class PlaybackService extends ChangeNotifier {
         }
         _notify();
       }),
-      player.speedStream.listen((_) => _notify()),
+      p.speedStream.listen((_) => _notify()),
     ];
 
     // Timers are cheap; one tick every 10 s is enough resolution for a resume
     // position and keeps the server from being pinged per frame.
+    _saveTimer?.cancel();
     _saveTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (player.playing) _saveNow();
+      if (_engine?.playing ?? false) _saveNow();
     });
   }
 
@@ -180,27 +214,39 @@ class PlaybackService extends ChangeNotifier {
     // ending.
     final atEnd = _queue.isNotEmpty && _index >= _queue.length - 1;
     if (atEnd && _fullSeries) onNotice?.call('seriesDone', null);
-    // Stop the heartbeat re-reporting the same finished chapter every 10 s.
+    // Stop the heartbeat re-reporting the same finished chapter.
     _lastPosition = Duration.zero;
     _lastDuration = null;
     if (_sleepMode == SleepMode.endOfEpisode) {
-      unawaited(player.pause());
+      unawaited(_engine?.pause() ?? Future.value());
       _clearSleep();
     }
   }
 
+  /// The lock screen, the notification and Bluetooth all read this tag, so it is
+  /// a MediaItem rather than a bare string.
+  MediaItem _mediaItem(Item item) {
+    final cover = _series?.coverUri(Config.apiBase);
+    final durationS = item.durationS;
+    return MediaItem(
+      id: '${item.id}',
+      title: item.title,
+      album: _series?.title ?? Config.appName,
+      artist: _series?.speaker ?? '',
+      artUri: cover,
+      duration: durationS > 0
+          ? Duration(milliseconds: (durationS * 1000).round())
+          : null,
+    );
+  }
+
   AudioSource _sourceFor(Item item) {
     final local = downloads.pathOf(item.id);
-    // The tag is just the item id now — it used to be a MediaItem for the
-    // background notification, and that layer is gone until it can be trusted.
+    final tag = _mediaItem(item);
     if (local != null) {
-      return AudioSource.file(local, tag: '${item.id}');
+      return AudioSource.file(local, tag: tag);
     }
-    return AudioSource.uri(
-      api.streamUri(item.id),
-      headers: api.mediaHeaders,
-      tag: '${item.id}',
-    );
+    return AudioSource.uri(api.streamUri(item.id), headers: api.mediaHeaders, tag: tag);
   }
 
   /// Ask Android for audio focus and make sure the output is not muted.
@@ -226,8 +272,10 @@ class PlaybackService extends ChangeNotifier {
     required List<Item> items,
     required int index,
     double startAt = 0,
+    bool autoplay = true,
   }) async {
     if (items.isEmpty) return;
+    await ensureEngine();
     _series = series;
     _queue = items;
     _index = index.clamp(0, items.length - 1);
@@ -264,7 +312,7 @@ class PlaybackService extends ChangeNotifier {
     }
     _notify();
     await _prepareOutput();
-    await player.play();
+    if (autoplay) await player.play();
   }
 
   /// Resume from a "Continue listening" card, without loading a whole series.
@@ -290,9 +338,8 @@ class PlaybackService extends ChangeNotifier {
     double startAt = 0,
   }) async {
     if (items.isEmpty) return;
-    final uris = await Future.wait(
-      items.map((it) => api.signedMediaUri(it.id)),
-    );
+    await ensureEngine();
+    final uris = await Future.wait(items.map((it) => api.signedMediaUri(it.id)));
 
     _series = series;
     _queue = items;
@@ -314,7 +361,7 @@ class PlaybackService extends ChangeNotifier {
       await player.setAudioSources(
         [
           for (var i = 0; i < items.length; i++)
-            AudioSource.uri(uris[i], tag: '${items[i].id}'),
+            AudioSource.uri(uris[i], tag: _mediaItem(items[i])),
         ],
         initialIndex: _index,
         initialPosition: effectiveStart > 1
@@ -335,6 +382,7 @@ class PlaybackService extends ChangeNotifier {
 
   Future<void> playPause() async {
     if (!hasQueue) return;
+    await ensureEngine();
     if (player.playing) {
       await player.pause();
       _saveNow();
@@ -346,13 +394,14 @@ class PlaybackService extends ChangeNotifier {
   }
 
   Future<void> next() async {
-    if (_index + 1 >= _queue.length) return;
+    if (_engine == null || _index + 1 >= _queue.length) return;
     _userSkipped = true;
     await player.seekToNext();
     await player.play();
   }
 
   Future<void> previous() async {
+    if (_engine == null) return;
     // Standard podcast behaviour: a tap restarts the episode, two taps go back.
     if (player.position > const Duration(seconds: 4)) {
       await player.seek(Duration.zero);
@@ -368,6 +417,7 @@ class PlaybackService extends ChangeNotifier {
   }
 
   Future<void> skipBy(int seconds) async {
+    if (_engine == null) return;
     final duration = player.duration;
     var target = player.position + Duration(seconds: seconds);
     if (target < Duration.zero) target = Duration.zero;
@@ -377,18 +427,20 @@ class PlaybackService extends ChangeNotifier {
   }
 
   Future<void> seekTo(Duration position) async {
+    if (_engine == null) return;
     await player.seek(position);
     _saveNow();
   }
 
   Future<void> setSpeed(double value) async {
-    await player.setSpeed(value);
+    _speed = value;
+    if (_engine != null) await player.setSpeed(value);
     _notify();
   }
 
   Future<void> stop() async {
     _saveNow();
-    await player.stop();
+    await _engine?.stop();
     _clearSleep();
     _notify();
   }
@@ -403,7 +455,7 @@ class PlaybackService extends ChangeNotifier {
     _sleepTotal = duration;
     _sleepRemaining = duration;
     _sleepTimer = Timer(duration, () {
-      unawaited(player.pause());
+      unawaited(_engine?.pause() ?? Future.value());
       _clearSleep();
       _notify();
     });
@@ -443,10 +495,9 @@ class PlaybackService extends ChangeNotifier {
   void _saveNow() {
     final item = current;
     if (item == null) return;
-    final pos = player.position.inMilliseconds / 1000.0;
+    final pos = (_engine?.position.inMilliseconds ?? 0) / 1000.0;
     if (pos <= 0) return;
     if (_completedNaturally() && !_reportedFinished.contains(item.id)) {
-      // Finished for real — drop the resume row instead of parking at 99 %.
       _reportedFinished.add(item.id);
       unawaited(onFinished(item.id));
       return;
@@ -460,9 +511,10 @@ class PlaybackService extends ChangeNotifier {
   /// would otherwise look "finished" at position 1, and a 45-minute talk is not
   /// finished 20 seconds before the end by accident.
   bool _completedNaturally() {
-    final d = _lastDuration ?? player.duration;
+    final d = _lastDuration ?? _engine?.duration;
     if (d == null || d < const Duration(minutes: 1)) return false;
-    final p = _lastPosition > player.position ? _lastPosition : player.position;
+    final live = _engine?.position ?? Duration.zero;
+    final p = _lastPosition > live ? _lastPosition : live;
     return p >= d - const Duration(seconds: 20);
   }
 
@@ -470,8 +522,8 @@ class PlaybackService extends ChangeNotifier {
   Future<void> reloadCurrent() async {
     if (!hasQueue) return;
     final item = current;
-    final position = player.position;
     if (item == null) return;
+    final position = _engine?.position ?? Duration.zero;
     await openSeries(
       series: _series!,
       items: _queue,
@@ -492,7 +544,8 @@ class PlaybackService extends ChangeNotifier {
     for (final s in _subs) {
       unawaited(s.cancel());
     }
-    unawaited(player.dispose());
+    final engine = _engine;
+    if (engine != null) unawaited(engine.dispose());
     super.dispose();
   }
 }

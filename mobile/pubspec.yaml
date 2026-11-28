@@ -1,7 +1,7 @@
 name: sravanam
 description: "Sravanam — free, ad-free Telugu pravachanam listening."
 publish_to: 'none'
-version: 1.1.1+12
+version: 1.2.0+13
 
 environment:
   sdk: ^3.14.0
@@ -25,11 +25,21 @@ dependencies:
   # Without an active session Android can refuse audio focus and the player
   # advances silently — which is exactly "no error, no sound".
   audio_session: ^0.2.4
-  # NOTE: just_audio_background (and the audio_service engine under it) is
-  # deliberately absent. With audio_service 0.18.19 the media service failed to
-  # come up on device and every setAudioSources() aborted with "playback could
-  # not start". Playback in-app comes first; background/lock-screen controls
-  # come back once that failure can be read from a device log instead of guessed.
+  # Lock screen, notification, Bluetooth and headset controls. This wraps
+  # audio_service, which needs its service declared in AndroidManifest.xml and
+  # AudioServiceActivity as the host activity — both are present now.
+  #
+  # The 1.0.5 removal of this layer blamed it for "playback could not start";
+  # that was wrong — the real cause was a resume position parked at the end of
+  # the chapter (fixed in 1.0.8). The layer is back, initialised after runApp
+  # with a timeout so it can never hold the first frame hostage.
+  just_audio_background: ^0.0.1-beta.17
+  # Asks for POST_NOTIFICATIONS on Android 13+, without which the media
+  # notification is created but never shown.
+  permission_handler: ^12.0.1
+  # Opens the privacy policy and data-deletion pages, which Google Play requires
+  # to be reachable.
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   flutter_test:

@@ -4,6 +4,7 @@ import 'api.dart';
 import 'models.dart';
 import 'scope.dart';
 import 'screens/player_screen.dart';
+import 'strings.dart';
 
 /// Start playing one item inside a series.
 Future<void> playItem(
@@ -114,6 +115,59 @@ Future<void> downloadItem(BuildContext context, {required Series series, require
     if (context.mounted) showSnack(context, e.friendly);
   } on Exception {
     if (context.mounted) showSnack(context, 'Download failed. Try again.');
+  }
+}
+
+String humanSize(int bytes) {
+  if (bytes <= 0) return '0 MB';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  if (bytes < 1024 * 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MB';
+  }
+  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+}
+
+/// Pulls down every chapter of a series — the whole kanda or parvam.
+Future<void> downloadWholeSeries(
+  BuildContext context, {
+  required Series series,
+  required List<Item> items,
+}) async {
+  final state = AppScope.read(context);
+  final pending = state.downloads.pendingBytes(items);
+  final total = items.fold<int>(0, (a, i) => a + i.sizeBytes);
+
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(context.s('downloadAll')),
+      content: Text(
+        '${items.length} chapters · ${humanSize(total)}\n'
+        '${humanSize(pending)} still to download.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(context.s('cancel')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(context.s('downloadAll')),
+        ),
+      ],
+    ),
+  );
+  if (go != true) return;
+
+  await state.downloads.downloadSeries(
+    series: series,
+    items: items,
+    uriFor: (id) => state.api.downloadUri(id),
+    headers: state.api.mediaHeaders,
+  );
+  if (context.mounted) {
+    final done = state.downloads.downloadedCount(items);
+    showSnack(context, '${context.s('partialDownloaded')}: $done / ${items.length}');
   }
 }
 
