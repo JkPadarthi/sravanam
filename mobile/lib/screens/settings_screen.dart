@@ -1,6 +1,3 @@
-import 'dart:async';
-
-import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -58,29 +55,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
-  /// Plays a bundled tone through the same engine that plays episodes. If this
-  /// is silent, the problem is the device/decoder, not the network or the
-  /// server — the single most useful split when a phone has no console.
-  Future<void> _runToneTest() async {
+  /// Has Media3 itself open the current episode (or episode 1), from disk if it
+  /// is downloaded. The byte probes above only prove the server answers; this
+  /// proves ExoPlayer can parse what it gets, and a failure carries the HTTP
+  /// status. It plays nothing, so it neither fights playback for audio focus
+  /// nor disturbs the queue — a second engine's tone proved neither.
+  Future<void> _runPlayerCheck() async {
+    final state = AppScope.read(context);
     setState(() {
       _probing = true;
       _probe = null;
     });
-    final player = AudioPlayer();
-    try {
-      await player.setAsset('assets/audio/tone.wav');
-      await player.play();
-      await Future<void>.delayed(const Duration(milliseconds: 1400));
-      await player.stop();
-      if (!mounted) return;
-      setState(() => _probe = 'local audio OK — player and decoder work');
-    } on Exception catch (e) {
-      if (!mounted) return;
-      setState(() => _probe = 'local audio FAILED: $e');
-    } finally {
-      unawaited(player.dispose());
-      if (mounted) setState(() => _probing = false);
-    }
+    final result = await state.playback.probe(state.playback.current?.id ?? 1);
+    if (!mounted) return;
+    setState(() {
+      _probing = false;
+      _probe = 'player: $result';
+    });
   }
 
   @override
@@ -372,8 +363,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton(
-                      onPressed: _probing ? null : _runToneTest,
-                      child: const Text('Test speaker'),
+                      onPressed: _probing ? null : _runPlayerCheck,
+                      child: const Text('Player check'),
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton(

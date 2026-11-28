@@ -18,6 +18,8 @@ class MediaSnapshot {
 
   final Duration position;
   final Duration? duration;
+
+  /// -1 when the native side does not know (not bound, empty queue).
   final int index;
   final String? itemId;
   final bool playing;
@@ -39,7 +41,7 @@ class MediaSnapshot {
   static const MediaSnapshot idle = MediaSnapshot(
     position: Duration.zero,
     duration: null,
-    index: 0,
+    index: -1,
     itemId: null,
     playing: false,
     state: 'idle',
@@ -50,7 +52,7 @@ class MediaSnapshot {
     return MediaSnapshot(
       position: Duration(milliseconds: (m['positionMs'] as num?)?.toInt() ?? 0),
       duration: durationMs > 0 ? Duration(milliseconds: durationMs) : null,
-      index: (m['index'] as num?)?.toInt() ?? 0,
+      index: (m['index'] as num?)?.toInt() ?? -1,
       itemId: m['itemId'] as String?,
       playing: m['playing'] == true,
       state: (m['state'] as String?) ?? 'idle',
@@ -121,6 +123,25 @@ class NativeAudio {
   Future<void> previous() => _call('previous');
   Future<void> setSpeed(double value) => _call('speed', {'value': value});
   Future<void> stop() => _call('stop');
+
+  /// Asks Media3 to prepare [url] on a silent side player; the answer is a
+  /// human-readable line for the diagnostics card.
+  Future<String> probe({
+    required String url,
+    required Map<String, String> headers,
+  }) async {
+    try {
+      final r = await _methods.invokeMethod<String>('probe', {
+        'url': url,
+        'headers': headers,
+      });
+      return r ?? 'no answer';
+    } on PlatformException catch (e) {
+      return 'FAILED: ${e.message}';
+    } on MissingPluginException {
+      return 'no native player on this platform';
+    }
+  }
 
   Future<MediaSnapshot?> readState() async {
     try {

@@ -7,11 +7,16 @@ import android.content.ServiceConnection
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSessionService
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -34,6 +39,15 @@ class MediaBridge(private val context: Context) :
 
     /** Why the service refused the binder, if it did (null binder = action mismatch). */
     private var bindError: String? = null
+
+    /**
+     * The last player error, kept until a new queue or a READY state. Sent only
+     * once, it was overwritten by the very next onEvents snapshot.
+     */
+    private var lastError: String? = null
+
+    /** A throwaway player for the Settings check; never the service's player. */
+    private var probing: ExoPlayer? = null
     private val main = Handler(Looper.getMainLooper())
     private var ticking = false
     private lateinit var channel: MethodChannel
@@ -122,6 +136,12 @@ class MediaBridge(private val context: Context) :
     // ---------------------------------------------------------------- commands
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        // The probe has its own player, so it answers even when the service never
+        // bound — which is itself one of the failures it exists to separate.
+        if (call.method == "probe") {
+            probe(call, result)
+            return
+        }
         val p = player
         if (p == null) {
             // Not an error: remember the queue and apply it the moment the
@@ -190,6 +210,7 @@ class MediaBridge(private val context: Context) :
         headers: Map<String, String>,
     ) {
         PlaybackService.instance?.httpFactory?.setDefaultRequestProperties(headers)
+        lastError = null
         val items = raw.map { m ->
             val id = m["id"]?.toString() ?: ""
             MediaItem.Builder()
@@ -212,25 +233,108 @@ class MediaBridge(private val context: Context) :
         p.play()
     }
 
+    /**
+     * Prepares one URL on a separate, silent ExoPlayer and reports whether it
+     * reached READY. Same Media3 stack and data sources as real playback, but it
+     * never plays and never asks for audio focus, so the listener's queue, the
+     * notification and saved progress are untouched. Playing a tone on the
+     * service's player instead would replace the queue and feed its position and
+     * completion into progress saving.
+     */
+    private fun probe(call: MethodCall, result: MethodChannel.Result) {
+        if (probing != null) {
+            result.success("already running")
+            return
+        }
+        val url = call.argument<String>("url")
+        if (url.isNullOrEmpty()) {
+            result.success("no url")
+            return
+        }
+        val headers = call.argument<Map<String, String>>("headers") ?: emptyMap()
+        // Its own factory: changing headers on the service's would leak into playback.
+        val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
+        val probe = ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+            .build()
+        probing = probe
+        val started = SystemClock.elapsedRealtime()
+        var done = false
+        lateinit var timeout: Runnable
+        fun finish(text: String) {
+            if (done) return
+            done = true
+            main.removeCallbacks(timeout)
+            // Released on the next loop turn, not from inside its own callback.
+            main.post {
+                probe.release()
+                if (probing === probe) probing = null
+            }
+            result.success(text)
+        }
+        timeout = Runnable { finish("no READY after 15 s (state ${probe.playbackState})") }
+        probe.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState != Player.STATE_READY) return
+                val ms = SystemClock.elapsedRealtime() - started
+                val d = probe.duration.takeIf { it > 0 }?.let { "${it / 1000} s" } ?: "unknown"
+                finish("READY in $ms ms · duration $d")
+            }
+
+            override fun onPlayerError(error: PlaybackException) = finish("FAILED: ${describe(error)}")
+        })
+        probe.playWhenReady = false
+        probe.setMediaItem(MediaItem.fromUri(url))
+        probe.prepare()
+        main.postDelayed(timeout, 15_000L)
+    }
+
     // ---------------------------------------------------------------- state out
 
     private fun snapshot(p: Player): Map<String, Any?> = mapOf(
         "positionMs" to p.currentPosition,
         "durationMs" to (p.duration.takeIf { it > 0 } ?: 0L),
         "bufferedMs" to p.bufferedPosition,
-        "index" to p.currentMediaItemIndex,
+        // An empty player still reports index 0; -1 keeps it from naming a chapter.
+        "index" to (if (p.mediaItemCount > 0) p.currentMediaItemIndex else -1),
         "itemId" to p.currentMediaItem?.mediaId,
         "playing" to p.isPlaying,
         "sessionAdded" to (PlaybackService.instance?.sessionTracked() ?: false),
         "notifications" to (PlaybackService.instance?.notificationState() ?: "unavailable"),
         "state" to when (p.playbackState) {
-            Player.STATE_IDLE -> "idle"
+            Player.STATE_IDLE -> if (lastError != null) "error" else "idle"
             Player.STATE_BUFFERING -> "buffering"
             Player.STATE_READY -> if (p.playWhenReady) "playing" else "ready"
             Player.STATE_ENDED -> "completed"
             else -> "unknown"
         },
+        "error" to lastError,
     )
+
+    /**
+     * PlaybackException.message is usually just "Source error"; the HTTP status
+     * and the network failure live further down the cause chain. Only class
+     * names, messages and response codes are read — never the DataSpec, which
+     * carries the request headers — and query values are masked because a
+     * signed link's token sits in the URL.
+     */
+    private fun describe(error: PlaybackException): String {
+        val out = StringBuilder("${error.errorCodeName}: ${error.message}")
+        val seen = mutableSetOf<Throwable>(error)
+        var c = error.cause
+        var depth = 0
+        while (c != null && depth < 5 && seen.add(c)) {
+            out.append(" <- ").append(c.javaClass.simpleName)
+            if (c is HttpDataSource.InvalidResponseCodeException) {
+                out.append(" HTTP ").append(c.responseCode)
+            }
+            c.message?.let { out.append(": ").append(it) }
+            c = c.cause
+            depth++
+        }
+        return out.toString()
+            .replace(Regex("(?i)(bearer\\s+|[?&][^=&\\s]*=)[^&\\s\"']+"), "$1…")
+    }
 
     private fun emit() {
         val p = player
@@ -244,7 +348,8 @@ class MediaBridge(private val context: Context) :
                     "bound" to false,
                     "positionMs" to 0,
                     "durationMs" to 0,
-                    "index" to 0,
+                    // Unknown, not 0: a 0 here moved the app to chapter one.
+                    "index" to -1,
                     "playing" to false,
                     "itemId" to null,
                     "error" to why,
@@ -259,7 +364,13 @@ class MediaBridge(private val context: Context) :
     override fun onIsPlayingChanged(isPlaying: Boolean) = emit()
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = emit()
     override fun onPlayerError(error: PlaybackException) {
-        sink?.success(mapOf("state" to "error", "error" to "${error.errorCodeName}: ${error.message}"))
+        lastError = describe(error)
+        emit()
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        // Runs before onEvents, so the snapshot it emits is already clean.
+        if (playbackState == Player.STATE_READY) lastError = null
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
@@ -273,6 +384,8 @@ class MediaBridge(private val context: Context) :
 
     fun release() {
         player?.removeListener(this)
+        probing?.release()
+        probing = null
         sink = null
         runCatching { context.unbindService(connection) }
     }
