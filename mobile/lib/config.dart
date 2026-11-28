@@ -15,7 +15,7 @@ class Config {
 
   /// Shown in Settings → About. Kept in step with `pubspec.yaml` by hand; the
   /// build script refuses to ship an APK whose versionName disagrees.
-  static const String version = '1.2.1';
+  static const String version = '1.2.2';
 
   /// A position this close to the end counts as finished, so the resume row
   /// stops offering an episode the listener has already heard.

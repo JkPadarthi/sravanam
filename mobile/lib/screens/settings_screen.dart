@@ -355,6 +355,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   '${state.backgroundSession ? 'active' : 'off — ${state.backgroundError ?? 'not started'}'}',
                   style: T.body(12, color: p.ink3, height: 1.4),
                 ),
+                if (!state.backgroundSession)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () async {
+                        setState(() => _probe = 'retrying media session…');
+                        final result = await state.retryBackgroundSession();
+                        if (!mounted) return;
+                        setState(() => _probe = 'media session: $result');
+                      },
+                      child: const Text('Retry lock screen'),
+                    ),
+                  ),
                 if (_probe != null) ...[
                   const SizedBox(height: 6),
                   Text(

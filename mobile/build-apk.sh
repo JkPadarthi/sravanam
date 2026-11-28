@@ -84,7 +84,7 @@ if [ "$MODE" != "--debug" ]; then
       JAVA_HOME=\$HOME/android-build/tools/jdk17 \\
       ANDROID_HOME=\$HOME/android-build/sdk \\
       ANDROID_SDK_ROOT=\$HOME/android-build/sdk \\
-      flutter build appbundle --release --no-shrink > ~/sravanam-bundle.log 2>&1 < /dev/null & \\
+      PLAY_SIGNING=1 flutter build appbundle --release --no-shrink > ~/sravanam-bundle.log 2>&1 < /dev/null & \\
     for i in \$(seq 1 180); do sleep 5; \\
       grep -q 'Built build/app/outputs' ~/sravanam-bundle.log && break; \\
       grep -qE 'FAILURE|Error: ' ~/sravanam-bundle.log && break; \\

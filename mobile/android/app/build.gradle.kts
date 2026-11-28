@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -27,12 +29,41 @@ android {
         versionName = flutter.versionName
     }
 
+    // The upload key for Play. key.properties is gitignored and lives only in
+    // this checkout (and on the build host); the keystore itself never enters
+    // the repo. Play App Signing holds the signing key; this is the upload key.
+    val keystoreProperties = Properties()
+    val keystoreFile = rootProject.file("key.properties")
+    if (keystoreFile.exists()) {
+        keystoreFile.inputStream().use { keystoreProperties.load(it) }
+    }
+
+    // Sideloaded APKs keep the debug key so an install can upgrade the previous
+    // one; only the Play bundle is signed with the upload key (PLAY_SIGNING=1 in
+    // build-apk.sh). Play re-signs with its own app key anyway, so the two
+    // identities are expected to differ.
+    val playSigning = System.getenv("PLAY_SIGNING") == "1"
+
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            create("release") {
+                storeFile = file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Signed with the debug key for sideloading. Play App Signing will
-            // hold the real upload key; when the account is set up, add a
-            // key.properties + signingConfig and never lose that keystore.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without key.properties this falls back to the debug key so a
+            // fresh clone can still build a sideloadable APK.
+            signingConfig = if (playSigning && keystoreFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

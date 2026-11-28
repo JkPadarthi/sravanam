@@ -52,7 +52,9 @@ class AppState extends ChangeNotifier {
   /// Why it did not, for Settings → Playback diagnostics.
   String? backgroundError;
 
-  Future<void> _initBackground() async {
+  /// Brings up the media session. One automatic retry, because the very first
+  /// service bind after a cold install is often slower than the ceiling.
+  Future<void> _initBackground({bool retry = false}) async {
     // A media session exists on phones only. Skipping elsewhere also keeps the
     // widget tests (which run on the host) from touching a platform service.
     if (!(Platform.isAndroid || Platform.isIOS)) {
@@ -67,18 +69,35 @@ class AppState extends ChangeNotifier {
         // Keeping the notification after pause means the listener can resume
         // from the lock screen instead of relaunching the app.
         androidStopForegroundOnPause: false,
-      ).timeout(const Duration(seconds: 10));
+      ).timeout(const Duration(seconds: 20));
       backgroundSession = true;
+      backgroundError = null;
     } on Exception catch (e) {
       // TimeoutException is an Exception too, so one clause covers both a
       // refusal and a hang.
       backgroundSession = false;
-      backgroundError = e is TimeoutException ? 'timed out: $e' : '$e';
-    } finally {
-      if (!_bgGate.isCompleted) _bgGate.complete();
-      notifyListeners();
+      backgroundError = e is TimeoutException ? 'timed out after 20 s' : '$e';
+      if (!retry) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        await _initBackground(retry: true);
+        return;
+      }
     }
+    if (!_bgGate.isCompleted) _bgGate.complete();
+    notifyListeners();
     await _askNotificationPermission();
+  }
+
+  /// Settings → "Retry lock screen": re-attempts the media session and reports
+  /// the outcome. A player created before the session came up stays
+  /// notification-less until the app restarts, so say so.
+  Future<String> retryBackgroundSession() async {
+    if (backgroundSession) return 'already active';
+    await _initBackground(retry: true);
+    if (backgroundSession) {
+      return 'media session came up — restart the app once so the player joins it';
+    }
+    return backgroundError ?? 'failed';
   }
 
   /// Android 13+ hides the media notification unless POST_NOTIFICATIONS is
