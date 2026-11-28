@@ -12,6 +12,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSessionService
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -30,6 +31,9 @@ class MediaBridge(private val context: Context) :
 
     /** The queue is often requested before the service finishes binding. */
     private var pending: Map<String, Any?>? = null
+
+    /** Why the service refused the binder, if it did (null binder = action mismatch). */
+    private var bindError: String? = null
     private val main = Handler(Looper.getMainLooper())
     private var ticking = false
     private lateinit var channel: MethodChannel
@@ -53,6 +57,22 @@ class MediaBridge(private val context: Context) :
             }
         }
 
+        /**
+         * Called when Service.onBind() returns null — for a MediaSessionService that
+         * means the Intent action did not match SERVICE_INTERFACE. Without this the
+         * app sits on "connecting" forever with no audio and no log line.
+         */
+        override fun onNullBinding(name: ComponentName?) {
+            bindError = "bind-null: PlaybackService refused the binder (Intent action mismatch)"
+            emit()
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            bindError = "bind-died: the PlaybackService process went away"
+            player = null
+            emit()
+        }
+
         override fun onServiceDisconnected(name: ComponentName?) {
             player = null
         }
@@ -62,7 +82,10 @@ class MediaBridge(private val context: Context) :
         channel = messenger
         messenger.setMethodCallHandler(this)
         events.setStreamHandler(this)
+        // MediaSessionService.onBind() returns null unless the action is
+        // SERVICE_INTERFACE, and a null binder never reaches onServiceConnected.
         val intent = Intent(context, PlaybackService::class.java)
+            .setAction(MediaSessionService.SERVICE_INTERFACE)
         // Create the service eagerly so the bind below usually lands before the
         // first tap; binding alone is asynchronous and was racing the UI.
         runCatching { context.startService(intent) }
@@ -212,7 +235,7 @@ class MediaBridge(private val context: Context) :
         if (p == null) {
             // Say *why* there is nothing yet, so the app can show "connecting"
             // or the service's own failure instead of an empty loading state.
-            val why = PlaybackService.initFailure
+            val why = PlaybackService.initFailure ?: bindError
             sink?.success(
                 mapOf(
                     "state" to if (why != null) "error" else "connecting",
