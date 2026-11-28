@@ -1,5 +1,6 @@
 package com.jkpadarthi.sravanam
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
@@ -46,6 +47,11 @@ class PlaybackService : MediaSessionService() {
                     .build(),
             )
             build()
+            // Media3 builds a notification only for a session the service tracks,
+            // and it starts tracking when a MediaController connects. This app drives
+            // the player through the bridge, so nothing ever connects: this call is
+            // what gives the service a session to notify for.
+            session?.let { addSession(it) }
             instance = this
         } catch (t: Throwable) {
             // A throw here means no session, no notification and a bridge that
@@ -102,6 +108,18 @@ class PlaybackService : MediaSessionService() {
         }
         session = null
         super.onDestroy()
+    }
+
+    /** True once the service tracks the session - the precondition for a notification. */
+    fun sessionTracked(): Boolean = session?.let { isSessionAdded(it) } ?: false
+
+    /** Notification health in one line, for the diagnostics screen. */
+    fun notificationState(): String {
+        val nm = getSystemService(NotificationManager::class.java)
+        val enabled = nm?.areNotificationsEnabled() ?: false
+        val channel = nm?.getNotificationChannel(NOTIFICATION_CHANNEL_ID)
+        return "notifications=${if (enabled) "on" else "off"} · " +
+            "channel=${channel?.importance ?: "absent"}"
     }
 
     companion object {

@@ -221,6 +221,8 @@ class MediaBridge(private val context: Context) :
         "index" to p.currentMediaItemIndex,
         "itemId" to p.currentMediaItem?.mediaId,
         "playing" to p.isPlaying,
+        "sessionAdded" to (PlaybackService.instance?.sessionTracked() ?: false),
+        "notifications" to (PlaybackService.instance?.notificationState() ?: "unavailable"),
         "state" to when (p.playbackState) {
             Player.STATE_IDLE -> "idle"
             Player.STATE_BUFFERING -> "buffering"

@@ -101,7 +101,9 @@ class PlaybackService extends ChangeNotifier {
   String get diagnostics {
     final d = _snap.duration;
     return '${_clock(_snap.position)} / ${d == null ? 'unknown' : _clock(d)}'
-        ' · ${_snap.state}';
+        ' · ${_snap.state}'
+        ' · session ${_snap.sessionAdded ? 'tracked' : 'untracked'}'
+        ' · ${_snap.notifications ?? 'notifications unknown'}';
   }
 
   /// The native service reports "connecting" until it binds; the UI says so

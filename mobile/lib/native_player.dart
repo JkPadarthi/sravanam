@@ -12,6 +12,8 @@ class MediaSnapshot {
     required this.playing,
     required this.state,
     this.error,
+    this.sessionAdded = false,
+    this.notifications,
   });
 
   final Duration position;
@@ -23,6 +25,12 @@ class MediaSnapshot {
   /// idle | buffering | playing | ready | completed | error
   final String state;
   final String? error;
+
+  /// Whether the service tracks the session (needed before it can notify).
+  final bool sessionAdded;
+
+  /// Notification permission + channel importance, as the service sees them.
+  final String? notifications;
 
   bool get completed => state == 'completed';
   bool get loading => state == 'buffering';
@@ -47,6 +55,8 @@ class MediaSnapshot {
       playing: m['playing'] == true,
       state: (m['state'] as String?) ?? 'idle',
       error: m['error'] as String?,
+      sessionAdded: m['sessionAdded'] == true,
+      notifications: m['notifications'] as String?,
     );
   }
 }
