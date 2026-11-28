@@ -11,7 +11,7 @@ void main() {
     });
 
     test('app version matches the release it ships as', () {
-      expect(Config.version, '1.2.3');
+      expect(Config.version, '1.2.4');
     });
   });
 

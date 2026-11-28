@@ -1,10 +1,12 @@
 package com.jkpadarthi.sravanam
 
-import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.android.FlutterActivity
 
 /**
- * AudioServiceActivity, not FlutterActivity: audio_service needs the host
- * activity to cooperate with its media service, otherwise the service never
- * comes up and the first setAudioSources() fails.
+ * Plain FlutterActivity. Do NOT switch this to audio_service's
+ * AudioServiceActivity unless audio_service is actually initialised: that base
+ * class hands Flutter the SERVICE's cached engine, so without a handler the
+ * plugins never register on the engine the app runs on and playback comes up
+ * silent with duration 0.
  */
-class MainActivity : AudioServiceActivity()
+class MainActivity : FlutterActivity()

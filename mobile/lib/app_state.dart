@@ -1,10 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:just_audio_background/just_audio_background.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
@@ -32,98 +29,9 @@ class AppState extends ChangeNotifier {
       onSaveProgress: _saveProgress,
       onFinished: _finishItem,
       onNotice: _playbackNotice,
-      readyGate: () => backgroundReady,
     );
     playback.addListener(notifyListeners);
     downloads.addListener(notifyListeners);
-  }
-
-  final Completer<void> _bgGate = Completer<void>();
-
-  /// Resolves when the media session has settled either way.
-  Future<void> get backgroundReady => _bgGate.future;
-
-  /// True when the lock screen / notification layer came up.
-  bool backgroundSession = false;
-
-  /// Whether the media session is wanted at all. OFF by default: with the
-  /// session active just_audio_background owns the single AudioPlayer, and any
-  /// second player (the Settings tone test) or a failed handshake leaves the app
-  /// reporting "playing" with duration 0 and no audio. Playback comes first; the
-  /// lock screen is opt-in until it is proven on a device.
-  bool backgroundEnabled = false;
-
-  /// Persists the choice. Takes effect at the next launch, because the media
-  /// session must exist before the engine is created.
-  Future<void> setBackgroundEnabled(bool value) async {
-    backgroundEnabled = value;
-    await _prefs?.setBool(_kBackground, value);
-    notifyListeners();
-  }
-
-  /// Why it did not, for Settings → Playback diagnostics.
-  String? backgroundError;
-
-  /// Brings up the media session. One automatic retry, because the very first
-  /// service bind after a cold install is often slower than the ceiling.
-  Future<void> _initBackground({bool retry = false}) async {
-    // A media session exists on phones only. Skipping elsewhere also keeps the
-    // widget tests (which run on the host) from touching a platform service.
-    if (!(Platform.isAndroid || Platform.isIOS)) {
-      if (!_bgGate.isCompleted) _bgGate.complete();
-      return;
-    }
-    try {
-      await JustAudioBackground.init(
-        androidNotificationChannelId: 'com.jkpadarthi.sravanam.playback',
-        androidNotificationChannelName: 'Sravanam',
-        androidNotificationOngoing: true,
-        // Keeping the notification after pause means the listener can resume
-        // from the lock screen instead of relaunching the app.
-        androidStopForegroundOnPause: false,
-      ).timeout(const Duration(seconds: 20));
-      backgroundSession = true;
-      backgroundError = null;
-    } on Exception catch (e) {
-      // TimeoutException is an Exception too, so one clause covers both a
-      // refusal and a hang.
-      backgroundSession = false;
-      backgroundError = e is TimeoutException ? 'timed out after 20 s' : '$e';
-      if (!retry) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        await _initBackground(retry: true);
-        return;
-      }
-    }
-    if (!_bgGate.isCompleted) _bgGate.complete();
-    notifyListeners();
-    await _askNotificationPermission();
-  }
-
-  /// Settings → "Retry lock screen": re-attempts the media session and reports
-  /// the outcome. A player created before the session came up stays
-  /// notification-less until the app restarts, so say so.
-  Future<String> retryBackgroundSession() async {
-    if (backgroundSession) return 'already active';
-    await _initBackground(retry: true);
-    if (backgroundSession) {
-      return 'media session came up — restart the app once so the player joins it';
-    }
-    return backgroundError ?? 'failed';
-  }
-
-  /// Android 13+ hides the media notification unless POST_NOTIFICATIONS is
-  /// granted; the foreground service still runs, the shade row does not appear.
-  Future<void> _askNotificationPermission() async {
-    if (!Platform.isAndroid) return;
-    try {
-      final status = await Permission.notification.status;
-      if (status.isDenied && !status.isPermanentlyDenied) {
-        await Permission.notification.request();
-      }
-    } on Exception catch (_) {
-      // Denied is a valid answer; playback works without the notification.
-    }
   }
 
   static const String _kToken = 'auth.token';
@@ -132,7 +40,6 @@ class AppState extends ChangeNotifier {
   static const String _kLang = 'pref.lang';
   static const String _kLibSort = 'pref.libsort';
   static const String _kQueue = 'queue.snapshot';
-  static const String _kBackground = 'pref.background';
 
   late final Api api;
   final DownloadStore downloads = DownloadStore();
@@ -238,13 +145,6 @@ class AppState extends ChangeNotifier {
     themeMode = _themeFrom(prefs.getString(_kTheme));
     lang = prefs.getString(_kLang) == 'te' ? Lang.te : Lang.en;
     librarySort = _sortFrom(prefs.getString(_kLibSort));
-    backgroundEnabled = prefs.getBool(_kBackground) ?? false;
-    if (backgroundEnabled) {
-      unawaited(_initBackground());
-    } else if (!_bgGate.isCompleted) {
-      // Nothing waits on a session that was not asked for.
-      _bgGate.complete();
-    }
 
     await downloads.load();
 

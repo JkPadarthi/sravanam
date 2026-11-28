@@ -62,17 +62,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// is silent, the problem is the device/decoder, not the network or the
   /// server — the single most useful split when a phone has no console.
   Future<void> _runToneTest() async {
-    final state = AppScope.read(context);
-    if (state.backgroundSession) {
-      // just_audio_background owns the ONE AudioPlayer the app is allowed. A
-      // second player silently steals the session: the tone is mute, the real
-      // chapter reports duration 0 and never fetches audio. Refuse instead.
-      setState(
-        () => _probe =
-            'skip — lock-screen mode is on and owns the only player; play a chapter instead',
-      );
-      return;
-    }
     setState(() {
       _probing = true;
       _probe = null;
@@ -336,25 +325,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: Text(s('deleteAccount')),
           ),
 
-          const SizedBox(height: 18),
-          Container(
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: p.line),
-            ),
-            child: SwitchListTile.adaptive(
-              value: state.backgroundEnabled,
-              onChanged: (v) => state.setBackgroundEnabled(v),
-              activeThumbColor: p.accent,
-              title: const Text('Lock-screen controls'),
-              subtitle: const Text(
-                'Notification, lock screen, headset and Bluetooth buttons. '
-                'Experimental on some phones — restart the app after changing this.',
-              ),
-            ),
-          ),
-
           const SizedBox(height: 26),
           _Label('Playback diagnostics'),
           Container(
@@ -381,29 +351,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: T.body(12, color: p.ink3, height: 1.4),
                 ),
                 Text(
-                  '${s('lockScreen')}: '
-                  '${state.backgroundSession ? 'active' : (state.backgroundEnabled ? 'on, not up — ${state.backgroundError ?? 'starting'}' : 'off (switch above)')}',
-                  style: T.body(12, color: p.ink3, height: 1.4),
-                ),
-                Text(
                   'Engine: ${state.playback.engineReady ? 'ready' : 'not created'} · '
                   'playing ${state.playback.isPlaying} · '
                   '${state.playback.diagnostics}',
                   style: T.body(12, color: p.ink3, height: 1.4),
                 ),
-                if (!state.backgroundSession)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: () async {
-                        setState(() => _probe = 'retrying media session…');
-                        final result = await state.retryBackgroundSession();
-                        if (!mounted) return;
-                        setState(() => _probe = 'media session: $result');
-                      },
-                      child: const Text('Retry lock screen'),
-                    ),
-                  ),
                 if (_probe != null) ...[
                   const SizedBox(height: 6),
                   Text(

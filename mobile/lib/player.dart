@@ -3,10 +3,8 @@ import 'dart:async';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 
 import 'api.dart';
-import 'config.dart';
 import 'downloads.dart';
 import 'models.dart';
 
@@ -29,7 +27,6 @@ class PlaybackService extends ChangeNotifier {
     required this.onSaveProgress,
     required this.onFinished,
     this.onNotice,
-    this.readyGate,
   });
 
   final Api api;
@@ -48,10 +45,6 @@ class PlaybackService extends ChangeNotifier {
   /// client's toasts: an "Up next" line for the chapter that follows, and a
   /// "finished this series" line at the end.
   final void Function(String key, String? arg)? onNotice;
-
-  /// Resolves once JustAudioBackground.init() has settled — successfully or not.
-  /// Playback never waits on it longer than [ensureEngine]'s timeout.
-  final Future<void> Function()? readyGate;
 
   AudioPlayer? _engine;
 
@@ -159,19 +152,9 @@ class PlaybackService extends ChangeNotifier {
     return item != null && downloads.isDownloaded(item.id);
   }
 
-  /// Creates the platform player, but only once the media session has settled.
-  /// If the session never comes up this still returns: audio in the app must not
-  /// depend on the notification layer.
+  /// Creates the platform player on first use. Nothing touches the audio engine
+  /// during start-up, so a slow platform layer can never affect the first frame.
   Future<void> ensureEngine() async {
-    if (_engine != null) return;
-    final gate = readyGate;
-    if (gate != null) {
-      try {
-        await gate().timeout(const Duration(seconds: 12));
-      } on Exception catch (_) {
-        // Fall through and play without a media session.
-      }
-    }
     if (_engine != null || _disposed) return;
     _engine = AudioPlayer();
     _wire();
@@ -251,26 +234,13 @@ class PlaybackService extends ChangeNotifier {
     }
   }
 
-  /// The lock screen, the notification and Bluetooth all read this tag, so it is
-  /// a MediaItem rather than a bare string.
-  MediaItem _mediaItem(Item item) {
-    final cover = _series?.coverUri(Config.apiBase);
-    final durationS = item.durationS;
-    return MediaItem(
-      id: '${item.id}',
-      title: item.title,
-      album: _series?.title ?? Config.appName,
-      artist: _series?.speaker ?? '',
-      artUri: cover,
-      duration: durationS > 0
-          ? Duration(milliseconds: (durationS * 1000).round())
-          : null,
-    );
-  }
+  /// Source tag. A plain item id while playback runs on the bare engine; the
+  /// media session (1.3.0) will carry a MediaItem here instead.
+  String _tag(Item item) => '${item.id}';
 
   AudioSource _sourceFor(Item item) {
     final local = downloads.pathOf(item.id);
-    final tag = _mediaItem(item);
+    final tag = _tag(item);
     if (local != null) {
       return AudioSource.file(local, tag: tag);
     }
@@ -389,7 +359,7 @@ class PlaybackService extends ChangeNotifier {
       await player.setAudioSources(
         [
           for (var i = 0; i < items.length; i++)
-            AudioSource.uri(uris[i], tag: _mediaItem(items[i])),
+            AudioSource.uri(uris[i], tag: _tag(items[i])),
         ],
         initialIndex: _index,
         initialPosition: effectiveStart > 1
