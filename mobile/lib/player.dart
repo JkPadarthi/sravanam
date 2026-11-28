@@ -1,25 +1,22 @@
 import 'dart:async';
 
-import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
-import 'package:just_audio/just_audio.dart';
 
 import 'api.dart';
+import 'config.dart';
 import 'downloads.dart';
 import 'models.dart';
+import 'native_player.dart';
 
 enum SleepMode { off, timed, endOfEpisode }
 
-/// Owns the audio player and the queue.
+/// The queue and the listener-facing state.
 ///
-/// One `setAudioSources` call for the whole series gives gapless next/previous
-/// and lets the lock screen see the full queue; a downloaded episode swaps in a
-/// local file source, everything else streams with the Authorization header.
-///
-/// The engine itself is created lazily, *after* the media session has settled
-/// (`readyGate`). just_audio_background requires `JustAudioBackground.init()` to
-/// have run before the first AudioPlayer exists, so nothing in this class may
-/// touch the engine during construction.
+/// The audio engine is NOT here any more: a Media3 MediaSessionService owns
+/// ExoPlayer on the Android side and this class only sends commands and mirrors
+/// what comes back. That is the shape Spotify, YouTube Music and audiobookshelf
+/// use — a player inside the Flutter engine cannot own the notification, the
+/// lock screen or Bluetooth, a media session can.
 class PlaybackService extends ChangeNotifier {
   PlaybackService({
     required this.api,
@@ -27,7 +24,11 @@ class PlaybackService extends ChangeNotifier {
     required this.onSaveProgress,
     required this.onFinished,
     this.onNotice,
-  });
+  }) {
+    _native.start();
+    _sub = _native.stream.listen(_onSnapshot);
+    _saveTimer = Timer.periodic(const Duration(seconds: 10), (_) => _saveNow());
+  }
 
   final Api api;
   final DownloadStore downloads;
@@ -41,57 +42,28 @@ class PlaybackService extends ChangeNotifier {
   /// Called when an episode has been played to the end.
   final Future<void> Function(int itemId) onFinished;
 
-  /// (key, argument) for the two moments worth announcing, exactly like the web
-  /// client's toasts: an "Up next" line for the chapter that follows, and a
-  /// "finished this series" line at the end.
+  /// (key, argument) for the two moments worth announcing.
   final void Function(String key, String? arg)? onNotice;
 
-  AudioPlayer? _engine;
-
-  /// True once the platform player exists.
-  bool get engineReady => _engine != null;
-
-  /// Only valid after [ensureEngine]; every method that touches audio calls it.
-  AudioPlayer get player => _engine!;
+  final NativeAudio _native = NativeAudio();
+  StreamSubscription<MediaSnapshot>? _sub;
+  Timer? _saveTimer;
+  Timer? _sleepTimer;
 
   List<Item> _queue = const [];
   Series? _series;
   int _index = 0;
+  bool _fullSeries = false;
+  bool _disposed = false;
 
-  Timer? _saveTimer;
-  Timer? _sleepTimer;
-
-  /// Configured once: music usage, and taken eagerly rather than politely.
-  AudioSession? _session;
-
-  /// Last real position/duration seen for the current item. Completion is only
-  /// ever decided from these — never from whatever the player happens to report
-  /// the instant the index changes.
-  Duration _lastPosition = Duration.zero;
-  Duration? _lastDuration;
-  bool _loading = false;
-  bool _wasPlaying = false;
-  bool _userSkipped = false;
   String? _lastError;
+  String? _lastLoadFailure;
   Duration? _sleepTotal;
   Duration? _sleepRemaining;
   SleepMode _sleepMode = SleepMode.off;
   double _speed = 1.0;
 
-  List<StreamSubscription<dynamic>> _subs = const [];
-  bool _disposed = false;
-
-  /// The exception text from the last failed load — shown in diagnostics so a
-  /// phone without a console can still report a real cause.
-  String? _lastLoadFailure;
-  String? get lastLoadFailure => _lastLoadFailure;
-
-  /// True when the loaded queue is the series itself, not a single episode —
-  /// only then can "you have finished this series" be true.
-  bool _fullSeries = false;
-
-  /// Items already reported finished, so the heartbeat cannot fire the same
-  /// report over and over after a chapter ends.
+  MediaSnapshot _snap = MediaSnapshot.idle;
   final Set<int> _reportedFinished = {};
 
   List<Item> get queue => List.unmodifiable(_queue);
@@ -102,6 +74,46 @@ class PlaybackService extends ChangeNotifier {
 
   bool get hasQueue => _queue.isNotEmpty;
 
+  /// True once a queue has been handed to the native player.
+  bool get engineReady => _queue.isNotEmpty;
+
+  bool get isPlaying => _snap.playing;
+
+  double get speed => _speed;
+
+  SleepMode get sleepMode => _sleepMode;
+
+  Duration? get sleepRemaining => _sleepRemaining;
+
+  Duration? get sleepTotal => _sleepTotal;
+
+  Duration? get duration => _snap.duration;
+
+  /// Position ticks every 0.5 s from the native side, so the scrubber moves
+  /// without polling across the channel.
+  Stream<Duration> get positionStream => _native.stream.map((s) => s.position);
+
+  Stream<bool> get playingStream => _native.stream.map((s) => s.playing);
+
+  Stream<MediaSnapshot> get stateStream => _native.stream;
+
+  /// What the native player reports: position / duration / state.
+  String get diagnostics {
+    final d = _snap.duration;
+    return '${_clock(_snap.position)} / ${d == null ? 'unknown' : _clock(d)}'
+        ' · ${_snap.state}';
+  }
+
+  /// Why the last playback attempt failed, if it did.
+  String? get lastError => _lastError ?? _snap.error;
+
+  String? get lastLoadFailure => _lastLoadFailure;
+
+  void clearError() {
+    _lastError = null;
+    _notify();
+  }
+
   Item? get current {
     if (_queue.isEmpty) return null;
     final i = _index;
@@ -109,27 +121,9 @@ class PlaybackService extends ChangeNotifier {
     return _queue[i];
   }
 
-  bool get isPlaying => _engine?.playing ?? false;
-
-  SleepMode get sleepMode => _sleepMode;
-
-  Duration? get sleepRemaining => _sleepRemaining;
-
-  double get speed => _speed;
-
-  /// Why the last playback attempt failed, if it did. Shown in Settings →
-  /// Playback diagnostics, because a phone has no console.
-  String? get lastError => _lastError;
-
-  /// What the engine actually reports, in one line: position / duration / state.
-  /// A duration of 0 means the source never loaded — the difference between
-  /// "no audio because it is silent" and "no audio because nothing is playing".
-  String get diagnostics {
-    final e = _engine;
-    if (e == null) return 'no engine yet';
-    final dur = e.duration;
-    return '${_clock(e.position)} / ${dur == null ? 'unknown' : _clock(dur)}'
-        ' · ${e.processingState.name}';
+  bool get currentIsOffline {
+    final item = current;
+    return item != null && downloads.isDownloaded(item.id);
   }
 
   static String _clock(Duration d) {
@@ -141,130 +135,28 @@ class PlaybackService extends ChangeNotifier {
     return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
   }
 
-  void clearError() {
-    _lastError = null;
-    _notify();
+  // ------------------------------------------------------------- queue loading
+
+  Map<String, Object?> _payload(Item item, {String? url}) {
+    final art = _series?.coverUri(Config.apiBase)?.toString();
+    return {
+      'id': '${item.id}',
+      'url': url ?? api.streamUri(item.id).toString(),
+      'title': item.title,
+      'album': _series?.title ?? Config.appName,
+      'artist': _series?.speaker ?? '',
+      'artUri': art,
+      'durationMs': item.durationS > 0 ? (item.durationS * 1000).round() : 0,
+    };
   }
 
-  /// True while the current item is coming from the phone, not the network.
-  bool get currentIsOffline {
-    final item = current;
-    return item != null && downloads.isDownloaded(item.id);
+  /// A resume point within 20 s of the end would seek to silence; start at 0.
+  double _safeStart(Item selected, double startAt) {
+    if (startAt <= 1) return 0;
+    if (selected.durationS > 0 && startAt >= selected.durationS - 20) return 0;
+    return startAt;
   }
 
-  /// Creates the platform player on first use. Nothing touches the audio engine
-  /// during start-up, so a slow platform layer can never affect the first frame.
-  Future<void> ensureEngine() async {
-    if (_engine != null || _disposed) return;
-    _engine = AudioPlayer();
-    _wire();
-  }
-
-  void _wire() {
-    final p = player;
-    _subs = [
-      p.currentIndexStream.listen((idx) {
-        if (idx == null) return;
-        if (idx == _index) return;
-        final previous = _index >= 0 && _index < _queue.length ? _queue[_index] : null;
-        final finished = !_loading && !_userSkipped && _completedNaturally();
-        _index = idx;
-        _lastPosition = Duration.zero;
-        _lastDuration = null;
-        _userSkipped = false;
-        // Only an episode that actually ran to its end is finished. Skipping
-        // (or the player shuffling indices while a new queue loads) must never
-        // change the listener's record — that was deleting episodes nobody heard.
-        if (finished && previous != null) {
-          unawaited(onFinished(previous.id));
-        }
-        if (finished && _queue.isNotEmpty && _index < _queue.length) {
-          onNotice?.call('upNext', _queue[_index].title);
-        }
-        _notify();
-      }),
-      p.positionStream.listen((pos) => _lastPosition = pos),
-      p.durationStream.listen((d) {
-        if (d != null && d > Duration.zero) _lastDuration = d;
-      }),
-      p.errorStream.listen((e) {
-        _lastError = '${e.code}: ${e.message}';
-        _notify();
-      }),
-      p.playerStateStream.listen((state) {
-        if (state.processingState == ProcessingState.completed) {
-          _onQueueCompleted();
-        }
-        // Save on the playing → not-playing edge only. Saving on every
-        // not-playing event wrote stale positions while the stream was still
-        // buffering.
-        if (_wasPlaying && !state.playing) {
-          _saveNow();
-        }
-        _wasPlaying = state.playing;
-        _notify();
-      }),
-      p.speedStream.listen((_) => _notify()),
-    ];
-
-    // Timers are cheap; one tick every 10 s is enough resolution for a resume
-    // position and keeps the server from being pinged per frame.
-    _saveTimer?.cancel();
-    _saveTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (_engine?.playing ?? false) _saveNow();
-    });
-  }
-
-  void _onQueueCompleted() {
-    final item = current;
-    if (item != null) {
-      unawaited(onFinished(item.id));
-    }
-    // Only a complete series queue can be "finished". A single-episode queue
-    // (offline download, or a fallback load) reaching its end is just a chapter
-    // ending.
-    final atEnd = _queue.isNotEmpty && _index >= _queue.length - 1;
-    if (atEnd && _fullSeries) onNotice?.call('seriesDone', null);
-    // Stop the heartbeat re-reporting the same finished chapter.
-    _lastPosition = Duration.zero;
-    _lastDuration = null;
-    if (_sleepMode == SleepMode.endOfEpisode) {
-      unawaited(_engine?.pause() ?? Future.value());
-      _clearSleep();
-    }
-  }
-
-  /// Source tag. A plain item id while playback runs on the bare engine; the
-  /// media session (1.3.0) will carry a MediaItem here instead.
-  String _tag(Item item) => '${item.id}';
-
-  AudioSource _sourceFor(Item item) {
-    final local = downloads.pathOf(item.id);
-    final tag = _tag(item);
-    if (local != null) {
-      return AudioSource.file(local, tag: tag);
-    }
-    return AudioSource.uri(api.streamUri(item.id), headers: api.mediaHeaders, tag: tag);
-  }
-
-  /// Ask Android for audio focus and make sure the output is not muted.
-  ///
-  /// A streaming source can load, report no error, and still play silently if
-  /// the audio session was never activated (focus refused ⇒ ExoPlayer pauses or
-  /// outputs to nothing) or if the player's own volume sits at 0. Both are
-  /// cheap to guarantee, and neither was guaranteed before.
-  Future<void> _prepareOutput() async {
-    try {
-      final session = _session ??= await AudioSession.instance;
-      await session.configure(const AudioSessionConfiguration.music());
-      await session.setActive(true);
-    } on Exception catch (e) {
-      _lastLoadFailure = 'audio session: $e';
-    }
-    await player.setVolume(1.0);
-  }
-
-  /// Load a series and start at [index]; [startAt] is the saved resume position.
   Future<void> openSeries({
     required Series series,
     required List<Item> items,
@@ -273,62 +165,26 @@ class PlaybackService extends ChangeNotifier {
     bool autoplay = true,
   }) async {
     if (items.isEmpty) return;
-    await ensureEngine();
     _series = series;
     _queue = items;
     _index = index.clamp(0, items.length - 1);
-    _lastPosition = Duration.zero;
-    _lastDuration = null;
-    _userSkipped = false;
-    _lastError = null;
     _fullSeries = items.length >= series.itemCount;
     _reportedFinished.clear();
+    _lastError = null;
 
-    // Defensive: a resume point within 20 s of the end would seek to silence.
-    final selected = items[_index];
-    final effectiveStart = (startAt > 1 &&
-            (selected.durationS <= 0 || startAt < selected.durationS - 20))
-        ? startAt
-        : 0.0;
-
-    final sources = items.map(_sourceFor).toList(growable: false);
-    _loading = true;
-    try {
-      await player.setAudioSources(
-        sources,
-        initialIndex: _index,
-        initialPosition: effectiveStart > 1
-            ? Duration(milliseconds: (effectiveStart * 1000).round())
-            : null,
-      );
-    } on Exception catch (e) {
-      _lastLoadFailure = 'header request: $e';
-      _notify();
-      rethrow;
-    } finally {
-      _loading = false;
-    }
+    final start = _safeStart(items[_index], startAt);
+    await _native.setQueue(
+      items: [for (final i in items) _payload(i)],
+      index: _index,
+      position: Duration(milliseconds: (start * 1000).round()),
+      headers: api.mediaHeaders,
+    );
+    if (!autoplay) await _native.pause();
     _notify();
-    await _prepareOutput();
-    if (autoplay) await player.play();
   }
 
-  /// Resume from a "Continue listening" card, without loading a whole series.
-  Future<void> playSingle({
-    required Series series,
-    required Item item,
-    double startAt = 0,
-  }) async {
-    await openSeries(series: series, items: [item], index: 0, startAt: startAt);
-  }
-
-  /// Fallback transport: the same series, but every chapter fetched by a
-  /// short-lived signed link instead of the Authorization header.
-  ///
-  /// The server signs these for browsers whose <audio> cannot send headers, and
-  /// ExoPlayer accepts them identically. Crucially this loads the WHOLE queue —
-  /// an earlier single-item version broke auto-advance and made the app claim
-  /// the series was finished after one chapter.
+  /// Fallback transport: signed links instead of the Authorization header. The
+  /// whole series is still loaded, so auto-advance and next/previous survive.
   Future<void> openSeriesViaSignedLinks({
     required Series series,
     required List<Item> items,
@@ -336,137 +192,115 @@ class PlaybackService extends ChangeNotifier {
     double startAt = 0,
   }) async {
     if (items.isEmpty) return;
-    await ensureEngine();
     final uris = await Future.wait(items.map((it) => api.signedMediaUri(it.id)));
 
     _series = series;
     _queue = items;
     _index = index.clamp(0, items.length - 1);
     _fullSeries = items.length >= series.itemCount;
-    _lastPosition = Duration.zero;
-    _lastDuration = null;
-    _userSkipped = false;
     _reportedFinished.clear();
 
-    final selected = items[_index];
-    final effectiveStart =
-        (startAt > 1 && (selected.durationS <= 0 || startAt < selected.durationS - 20))
-        ? startAt
-        : 0.0;
-
-    _loading = true;
-    try {
-      await player.setAudioSources(
-        [
-          for (var i = 0; i < items.length; i++)
-            AudioSource.uri(uris[i], tag: _tag(items[i])),
-        ],
-        initialIndex: _index,
-        initialPosition: effectiveStart > 1
-            ? Duration(milliseconds: (effectiveStart * 1000).round())
-            : null,
-      );
-    } on Exception catch (e) {
-      _lastLoadFailure = 'signed links: $e';
-      _notify();
-      rethrow;
-    } finally {
-      _loading = false;
-    }
+    final start = _safeStart(items[_index], startAt);
+    await _native.setQueue(
+      items: [
+        for (var i = 0; i < items.length; i++)
+          _payload(items[i], url: uris[i].toString()),
+      ],
+      index: _index,
+      position: Duration(milliseconds: (start * 1000).round()),
+      headers: const {},
+    );
     _notify();
-    await _prepareOutput();
-    await player.play();
   }
+
+  Future<void> playSingle({
+    required Series series,
+    required Item item,
+    double startAt = 0,
+  }) => openSeries(series: series, items: [item], index: 0, startAt: startAt);
+
+  /// Called when the token changes (sign-in) so headers are never stale.
+  Future<void> reloadCurrent() async {
+    if (!hasQueue) return;
+    final position = _snap.position.inMilliseconds / 1000.0;
+    await openSeries(
+      series: _series!,
+      items: _queue,
+      index: _index,
+      startAt: position,
+    );
+  }
+
+  // ----------------------------------------------------------------- commands
 
   Future<void> playPause() async {
     if (!hasQueue) return;
-    await ensureEngine();
-    if (player.playing) {
-      await player.pause();
+    if (_snap.playing) {
+      await _native.pause();
       _saveNow();
     } else {
-      await _prepareOutput();
-      await player.play();
+      await _native.play();
     }
     _notify();
   }
 
   Future<void> next() async {
-    if (_engine == null || _index + 1 >= _queue.length) return;
-    _userSkipped = true;
-    await player.seekToNext();
-    await player.play();
+    await _native.next();
+    _notify();
   }
 
   Future<void> previous() async {
-    if (_engine == null) return;
-    // Standard podcast behaviour: a tap restarts the episode, two taps go back.
-    if (player.position > const Duration(seconds: 4)) {
-      await player.seek(Duration.zero);
-      _saveNow(rewind: true);
-      return;
-    }
-    if (_index - 1 >= 0) {
-      _userSkipped = true;
-      await player.seekToPrevious();
-      await player.play();
-    } else {
-      await player.seek(Duration.zero);
-    }
+    await _native.previous();
+    _notify();
   }
 
   Future<void> skipBy(int seconds) async {
-    if (_engine == null) return;
-    final duration = player.duration;
-    var target = player.position + Duration(seconds: seconds);
+    var target = _snap.position + Duration(seconds: seconds);
     if (target < Duration.zero) target = Duration.zero;
-    if (duration != null && target > duration) target = duration;
-    await player.seek(target);
+    final d = _snap.duration;
+    if (d != null && target > d) target = d;
+    await _native.seek(target);
     _saveNow(rewind: seconds < 0);
   }
 
   Future<void> seekTo(Duration position) async {
-    if (_engine == null) return;
-    final rewound = position < player.position - const Duration(seconds: 60);
-    await player.seek(position);
+    final rewound = position < _snap.position - const Duration(seconds: 60);
+    await _native.seek(position);
     _saveNow(rewind: rewound);
   }
 
   Future<void> setSpeed(double value) async {
     _speed = value;
-    if (_engine != null) await player.setSpeed(value);
+    await _native.setSpeed(value);
     _notify();
   }
 
   Future<void> stop() async {
     _saveNow();
-    await _engine?.stop();
+    await _native.stop();
     _clearSleep();
     _notify();
   }
 
-  // ------------------------------------------------------------ sleep timer
+  // -------------------------------------------------------------- sleep timer
 
-  /// Fires once, after [duration]. Deliberately no per-second tick: a countdown
-  /// would notify the app root every second for an hour of listening.
+  /// Fires once, after [duration]. No per-second tick: a countdown would notify
+  /// the app root every second for an hour of listening.
   void sleepAfter(Duration duration) {
-    _cancelTimers();
+    _cancelSleepTimer();
     _sleepMode = SleepMode.timed;
     _sleepTotal = duration;
     _sleepRemaining = duration;
     _sleepTimer = Timer(duration, () {
-      unawaited(_engine?.pause() ?? Future.value());
+      unawaited(_native.pause());
       _clearSleep();
       _notify();
     });
     _notify();
   }
 
-  /// How long the running timer was set for (`null` in the other modes).
-  Duration? get sleepTotal => _sleepTotal;
-
   void sleepAtEndOfEpisode() {
-    _cancelTimers();
+    _cancelSleepTimer();
     _sleepMode = SleepMode.endOfEpisode;
     _sleepRemaining = null;
     _sleepTotal = null;
@@ -479,15 +313,67 @@ class PlaybackService extends ChangeNotifier {
   }
 
   void _clearSleep() {
-    _cancelTimers();
+    _cancelSleepTimer();
     _sleepMode = SleepMode.off;
     _sleepRemaining = null;
     _sleepTotal = null;
   }
 
-  void _cancelTimers() {
+  void _cancelSleepTimer() {
     _sleepTimer?.cancel();
     _sleepTimer = null;
+  }
+
+  // ------------------------------------------------------------------- events
+
+  void _onSnapshot(MediaSnapshot snap) {
+    final previous = _snap;
+    _snap = snap;
+
+    if (snap.error != null && snap.error != _lastError) {
+      _lastError = snap.error;
+    }
+
+    // ExoPlayer advances the playlist itself. An index change means the previous
+    // chapter ended — but only count it as finished if it actually ran to its
+    // end, never on a skip.
+    if (snap.index != _index && snap.index < _queue.length) {
+      final finishedNaturally = previous.duration != null &&
+          previous.duration! >= const Duration(minutes: 1) &&
+          previous.position >= previous.duration! - const Duration(seconds: 20);
+      final leaving = current;
+      _index = snap.index;
+      if (finishedNaturally &&
+          leaving != null &&
+          !_reportedFinished.contains(leaving.id)) {
+        _reportedFinished.add(leaving.id);
+        unawaited(onFinished(leaving.id));
+        if (_queue.isNotEmpty && _index < _queue.length) {
+          onNotice?.call('upNext', _queue[_index].title);
+        }
+      }
+      _notify();
+      return;
+    }
+
+    if (snap.completed) {
+      final item = current;
+      if (item != null && !_reportedFinished.contains(item.id)) {
+        _reportedFinished.add(item.id);
+        unawaited(onFinished(item.id));
+      }
+      final atEnd = _queue.isNotEmpty && _index >= _queue.length - 1;
+      if (atEnd && _fullSeries) onNotice?.call('seriesDone', null);
+      if (_sleepMode == SleepMode.endOfEpisode) {
+        unawaited(_native.pause());
+        _clearSleep();
+      }
+    }
+
+    // Save on the playing → stopped edge as well as on the heartbeat.
+    if (previous.playing && !snap.playing) _saveNow();
+
+    _notify();
   }
 
   // ------------------------------------------------------------------ saving
@@ -495,41 +381,18 @@ class PlaybackService extends ChangeNotifier {
   void _saveNow({bool rewind = false}) {
     final item = current;
     if (item == null) return;
-    final pos = (_engine?.position.inMilliseconds ?? 0) / 1000.0;
+    final pos = _snap.position.inMilliseconds / 1000.0;
     if (pos <= 0) return;
-    if (_completedNaturally() && !_reportedFinished.contains(item.id)) {
+    final d = _snap.duration;
+    final finishedNaturally = d != null &&
+        d >= const Duration(minutes: 1) &&
+        _snap.position >= d - const Duration(seconds: 20);
+    if (finishedNaturally && !_reportedFinished.contains(item.id)) {
       _reportedFinished.add(item.id);
       unawaited(onFinished(item.id));
       return;
     }
     unawaited(onSaveProgress(item.id, pos, rewind));
-  }
-
-  /// True only when the current item has genuinely run to its end.
-  ///
-  /// Both guards matter: a stream whose duration is briefly reported as a second
-  /// would otherwise look "finished" at position 1, and a 45-minute talk is not
-  /// finished 20 seconds before the end by accident.
-  bool _completedNaturally() {
-    final d = _lastDuration ?? _engine?.duration;
-    if (d == null || d < const Duration(minutes: 1)) return false;
-    final live = _engine?.position ?? Duration.zero;
-    final p = _lastPosition > live ? _lastPosition : live;
-    return p >= d - const Duration(seconds: 20);
-  }
-
-  /// Called when the token changes (sign-in) so headers are never stale.
-  Future<void> reloadCurrent() async {
-    if (!hasQueue) return;
-    final item = current;
-    if (item == null) return;
-    final position = _engine?.position ?? Duration.zero;
-    await openSeries(
-      series: _series!,
-      items: _queue,
-      index: _index,
-      startAt: position.inMilliseconds / 1000.0,
-    );
   }
 
   void _notify() {
@@ -540,12 +403,9 @@ class PlaybackService extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _saveTimer?.cancel();
-    _cancelTimers();
-    for (final s in _subs) {
-      unawaited(s.cancel());
-    }
-    final engine = _engine;
-    if (engine != null) unawaited(engine.dispose());
+    _cancelSleepTimer();
+    unawaited(_sub?.cancel() ?? Future.value());
+    unawaited(_native.dispose());
     super.dispose();
   }
 }

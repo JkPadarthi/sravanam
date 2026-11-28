@@ -74,6 +74,16 @@ kotlin {
     }
 }
 
+dependencies {
+    // Media3: ExoPlayer + the media session that produces the notification,
+    // lock-screen controls and Bluetooth/headset handling. This is the same
+    // stack audiobookshelf's Android playback uses.
+    val media3 = "1.4.1"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-session:$media3")
+    implementation("androidx.media3:media3-datasource:$media3")
+}
+
 flutter {
     source = "../.."
 }

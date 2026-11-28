@@ -154,10 +154,10 @@ class MiniPlayer extends StatelessWidget {
     if (item == null || series == null) return const SizedBox.shrink();
 
     return StreamBuilder<Duration>(
-      stream: playback.player.positionStream,
+      stream: playback.positionStream,
       builder: (context, snapshot) {
         final position = snapshot.data ?? Duration.zero;
-        final duration = playback.player.duration ?? Duration(seconds: 1);
+        final duration = playback.duration ?? Duration(seconds: 1);
         final fraction = duration.inMilliseconds == 0
             ? 0.0
             : position.inMilliseconds / duration.inMilliseconds;

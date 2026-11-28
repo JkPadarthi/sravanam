@@ -1,8 +1,8 @@
-import 'package:just_audio/just_audio.dart' show PlayerState, ProcessingState;
 import 'package:material_ui/material_ui.dart';
 
 import '../actions.dart';
 import '../app_state.dart';
+import '../native_player.dart';
 import '../models.dart';
 import '../player.dart';
 import '../scope.dart';
@@ -68,9 +68,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ),
         child: SafeArea(
           child: StreamBuilder<Duration>(
-            stream: playback.player.positionStream,
+            stream: playback.positionStream,
             builder: (context, snapshot) {
-              final duration = playback.player.duration ?? Duration.zero;
+              final duration = playback.duration ?? Duration.zero;
               final position = _dragValue != null
                   ? Duration(milliseconds: _dragValue!.round())
                   : (snapshot.data ?? Duration.zero);
@@ -121,17 +121,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           // Deliberately visible: "buffering · 0:00" and
                           // "playing · 0:04" are different bugs, and on a phone
                           // this line is the only way to tell them apart.
-                          StreamBuilder<PlayerState>(
-                            stream: playback.player.playerStateStream,
+                          StreamBuilder<MediaSnapshot>(
+                            stream: playback.stateStream,
                             builder: (context, stateSnapshot) {
                               final st = stateSnapshot.data;
-                              final label = switch (st?.processingState) {
-                                ProcessingState.loading => 'loading',
-                                ProcessingState.buffering => 'buffering',
-                                ProcessingState.ready =>
-                                  st?.playing == true ? 'playing' : 'paused',
-                                ProcessingState.completed => 'completed',
-                                _ => 'idle',
+                              final label = switch (st?.state) {
+                                'idle' => 'idle',
+                                'buffering' => 'buffering',
+                                'playing' => 'playing',
+                                'ready' => 'paused',
+                                'completed' => 'finished',
+                                'error' => 'error',
+                                _ => 'loading',
                               };
                               final healthy = st?.playing == true;
                               return Text(
@@ -374,7 +375,7 @@ class _Controls extends StatelessWidget {
           tooltip: s('back30'),
         ),
         StreamBuilder<bool>(
-          stream: playback.player.playingStream,
+          stream: playback.playingStream,
           builder: (context, snapshot) {
             final playing = snapshot.data ?? playback.isPlaying;
             return GestureDetector(
