@@ -7,6 +7,7 @@ import '../models.dart';
 import '../scope.dart';
 import '../series_card.dart';
 import '../strings.dart';
+import '../telugu_titles.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'series_screen.dart';
@@ -241,14 +242,14 @@ class _ResumeRail extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Text(
-                              resume.item.title,
+                              itemTitle(resume.item.title, state.lang),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: T.body(13.5, color: p.ink, wght: 560),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              resume.seriesTitle,
+                              seriesTitle(resume.seriesTitle, state.lang),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: T.body(11.5, color: p.ink3),

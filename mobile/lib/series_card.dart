@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'models.dart';
 import 'strings.dart';
+import 'telugu_titles.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -35,7 +36,7 @@ class SeriesCard extends StatelessWidget {
           ),
           const SizedBox(height: 9),
           Text(
-            series.title,
+            seriesTitle(series.title, s.lang),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: T.display(14.5, color: p.ink, wght: 600, spacing: -0.2, height: 1.22),

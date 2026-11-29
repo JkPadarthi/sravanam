@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'downloads.dart';
 import 'strings.dart';
+import 'telugu_titles.dart';
 
 /// What the download notification should say. Pure data, so the wording can be
 /// tested without a device.
@@ -56,7 +57,7 @@ DownloadNotice? describeDownloads(
   final percent = sizesKnown ? math.min(99, received * 100 ~/ total) : -1;
 
   final parts = <String>[
-    if (active.isNotEmpty) active.first.seriesTitle,
+    if (active.isNotEmpty) seriesTitle(active.first.seriesTitle, lang),
     if (percent >= 0) '$percent%',
     if (active.isNotEmpty)
       sizesKnown ? '${humanSize(received)} / ${humanSize(total)}' : humanSize(received),

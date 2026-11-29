@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../models.dart';
 import '../scope.dart';
 import '../strings.dart';
+import '../telugu_titles.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -71,7 +72,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
       backgroundColor: p.bg,
       appBar: AppBar(
         title: Text(
-          detail?.series.title ?? '',
+          seriesTitle(detail?.series.title ?? '', s.lang),
           style: T.display(16, color: p.ink, wght: 640),
         ),
         actions: [
@@ -175,7 +176,7 @@ class _Header extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      series.title,
+                      seriesTitle(series.title, s.lang),
                       style: T.display(21, color: p.ink, wght: 650, height: 1.2),
                     ),
                     const SizedBox(height: 6),
@@ -286,7 +287,7 @@ class _EpisodeRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.title,
+                      itemTitle(item.title, state.lang),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: T.body(
@@ -492,7 +493,7 @@ class _DownloadButton extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(s('removeDownload')),
-        content: Text(item.title),
+        content: Text(itemTitle(item.title, s.lang)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),

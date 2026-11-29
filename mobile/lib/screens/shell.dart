@@ -7,6 +7,7 @@ import '../screens/player_screen.dart';
 import '../screens/requests_screen.dart';
 import '../scope.dart';
 import '../strings.dart';
+import '../telugu_titles.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -185,15 +186,15 @@ class MiniPlayer extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              item.title,
+                              itemTitle(item.title, state.lang),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: T.body(13.5, color: p.ink, wght: 540),
                             ),
                             Text(
                               playback.currentIsOffline
-                                  ? '${series.title} · ${context.s('offline')}'
-                                  : series.title,
+                                  ? '${seriesTitle(series.title, state.lang)} · ${context.s('offline')}'
+                                  : seriesTitle(series.title, state.lang),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: T.body(11.5, color: p.ink3),

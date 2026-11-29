@@ -72,6 +72,7 @@ void main() {
       ),
     );
 
+    expect(find.text('ఆది పర్వం'), findsOneWidget);
     expect(find.text('49 భాగాలు'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

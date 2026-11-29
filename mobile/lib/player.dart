@@ -8,6 +8,8 @@ import 'config.dart';
 import 'downloads.dart';
 import 'models.dart';
 import 'native_player.dart';
+import 'strings.dart';
+import 'telugu_titles.dart';
 
 enum SleepMode { off, timed, endOfEpisode }
 
@@ -29,7 +31,8 @@ class PlaybackService extends ChangeNotifier {
     required this.onSaveProgress,
     required this.onFinished,
     this.onNotice,
-  }) {
+    Lang Function()? langOf,
+  }) : langOf = langOf ?? (() => Lang.en) {
     _native.start();
     _sub = _native.stream.listen(_onSnapshot);
     _saveTimer = Timer.periodic(const Duration(seconds: 10), (_) => _saveNow());
@@ -49,6 +52,11 @@ class PlaybackService extends ChangeNotifier {
 
   /// (key, argument) for the two moments worth announcing.
   final void Function(String key, String? arg)? onNotice;
+
+  /// The listener's language, read whenever metadata is built. The lock
+  /// screen and media notification show what the session was handed, so the
+  /// titles must already be translated by then.
+  final Lang Function() langOf;
 
   final NativeAudio _native = NativeAudio();
   StreamSubscription<MediaSnapshot>? _sub;
@@ -169,8 +177,8 @@ class PlaybackService extends ChangeNotifier {
     return {
       'id': '${item.id}',
       'url': _localUri(item.id) ?? url ?? api.streamUri(item.id).toString(),
-      'title': item.title,
-      'album': _series?.title ?? Config.appName,
+      'title': itemTitle(item.title, langOf()),
+      'album': s == null ? Config.appName : seriesTitle(s.title, langOf()),
       'artist': _series?.speaker ?? '',
       'artUri': art,
       'durationMs': item.durationS > 0 ? (item.durationS * 1000).round() : 0,

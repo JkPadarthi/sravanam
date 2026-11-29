@@ -5,6 +5,7 @@ import '../downloads.dart';
 import '../models.dart';
 import '../scope.dart';
 import '../strings.dart';
+import '../telugu_titles.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -157,7 +158,7 @@ class _OfflineRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    offline.title,
+                    itemTitle(offline.title, state.lang),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: T.body(
@@ -168,7 +169,7 @@ class _OfflineRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${offline.seriesTitle} · ${humanSize(offline.bytes)}',
+                    '${seriesTitle(offline.seriesTitle, state.lang)} · ${humanSize(offline.bytes)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: T.body(11.5, color: p.ink3),
@@ -218,14 +219,14 @@ class _ActiveRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  d.title,
+                  itemTitle(d.title, state.lang),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: T.body(14, color: p.ink, wght: 520),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  d.seriesTitle,
+                  seriesTitle(d.seriesTitle, state.lang),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: T.body(11.5, color: p.ink3),
@@ -261,7 +262,8 @@ class _BulkLine extends StatelessWidget {
     final p = Pal.of(context);
     final s = context.s;
     final downloads = state.downloads;
-    final seriesTitle = state.seriesOf(seriesId)?.title;
+    final english = state.seriesOf(seriesId)?.title;
+    final title = english == null ? null : seriesTitle(english, state.lang);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -287,9 +289,9 @@ class _BulkLine extends StatelessWidget {
                         '${s('downloadingAll')} ${downloads.bulkDone}/${downloads.bulkTotal}',
                         style: T.body(13, color: p.ink, wght: 560),
                       ),
-                      if (seriesTitle != null)
+                      if (title != null)
                         Text(
-                          seriesTitle,
+                          title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: T.body(11.5, color: p.ink3),

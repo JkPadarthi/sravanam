@@ -6,6 +6,7 @@ import 'models.dart';
 import 'scope.dart';
 import 'screens/player_screen.dart';
 import 'strings.dart';
+import 'telugu_titles.dart';
 
 /// Start playing one item inside a series.
 Future<void> playItem(
@@ -129,7 +130,7 @@ Future<void> downloadItem(BuildContext context, {required Series series, require
       uri: state.api.downloadUri(item.id),
       headers: state.api.mediaHeaders,
     );
-    if (context.mounted) showSnack(context, '${item.title} — downloaded');
+    if (context.mounted) showSnack(context, '${itemTitle(item.title, state.lang)} — downloaded');
   } on DownloadCancelled {
     // The listener asked for it; a "failed" snack would be wrong.
   } on ApiException catch (e) {

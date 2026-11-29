@@ -7,6 +7,7 @@ import '../models.dart';
 import '../player.dart';
 import '../scope.dart';
 import '../strings.dart';
+import '../telugu_titles.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -83,7 +84,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               return Column(
                 children: [
                   _TopBar(
-                    title: series.title,
+                    title: seriesTitle(series.title, s.lang),
                     onClose: () => Navigator.of(context).pop(),
                   ),
                   Expanded(
@@ -107,13 +108,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           ),
                           const SizedBox(height: 26),
                           Text(
-                            item.title,
+                            itemTitle(item.title, s.lang),
                             textAlign: TextAlign.center,
                             style: T.display(21, color: p.ink, wght: 650, height: 1.24),
                           ),
                           const SizedBox(height: 7),
                           Text(
-                            '${series.title} · ${s('episode')} ${item.indexNo}',
+                            '${seriesTitle(series.title, s.lang)} · ${s('episode')} ${item.indexNo}',
                             textAlign: TextAlign.center,
                             style: T.body(13, color: p.ink3),
                           ),

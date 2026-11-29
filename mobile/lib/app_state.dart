@@ -13,6 +13,7 @@ import 'models.dart';
 import 'notices.dart';
 import 'player.dart';
 import 'strings.dart';
+import 'telugu_titles.dart';
 
 enum Phase { booting, signedOut, signedIn }
 
@@ -30,6 +31,7 @@ class AppState extends ChangeNotifier {
       onSaveProgress: _saveProgress,
       onFinished: _finishItem,
       onNotice: _playbackNotice,
+      langOf: () => lang,
     );
     playback.addListener(notifyListeners);
     downloads.addListener(notifyListeners);
@@ -304,7 +306,8 @@ class AppState extends ChangeNotifier {
   /// no strings; it names the moment, this formats it.
   void _playbackNotice(String key, String? arg) {
     final s = S(lang);
-    final text = arg == null ? s.call(key) : '${s.call(key)}: $arg';
+    // The only argument the service sends is an episode title.
+    final text = arg == null ? s.call(key) : '${s.call(key)}: ${itemTitle(arg, lang)}';
     showNotice(text);
   }
 

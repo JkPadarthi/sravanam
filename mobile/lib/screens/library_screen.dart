@@ -4,6 +4,7 @@ import '../library_view.dart';
 import '../models.dart';
 import '../scope.dart';
 import '../strings.dart';
+import '../telugu_titles.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'series_screen.dart';
@@ -302,7 +303,7 @@ class _SeriesRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    series.title,
+                    seriesTitle(series.title, s.lang),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: T.display(
