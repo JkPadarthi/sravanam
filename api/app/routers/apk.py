@@ -17,6 +17,7 @@ Nothing here needs auth: the point is that a stranger can install the app.
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from html import escape
 from pathlib import Path
 
@@ -32,6 +33,18 @@ APK_NAME = "sravanam.apk"
 
 def _dir() -> Path:
     return Path(settings.apk_dir)
+
+
+def _pretty_date(raw: str | None) -> str:
+    """`2026-12-11T16:48:32+05:30` → `11 Dec 2026`; anything odd falls back to
+    the date half, so a mangled manifest never breaks the page."""
+    if not raw:
+        return ""
+    try:
+        d = datetime.fromisoformat(raw)
+        return f"{d.day} {d:%b %Y}"  # portable: %-d is glibc-only
+    except (ValueError, TypeError):
+        return raw[:10]
 
 
 def apk_info() -> dict | None:
@@ -119,7 +132,7 @@ def app_page():
     """
     info = apk_info()
     if info and info.get("version"):
-        built = (info.get("built_at") or "")[:10]
+        built = _pretty_date(info.get("built_at"))
         card = f"""
       <div class="head">
         <span class="mark" aria-hidden="true">శ్ర</span>
