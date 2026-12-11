@@ -117,6 +117,8 @@ const STR = {
     getApp: "Android app",
     appLede: "The same library in your pocket — and the only way to listen where the signal isn't. Downloaded episodes play offline.",
     appDownload: "Download APK",
+    markListened: "Mark as listened", unmarkListened: "Mark as not listened",
+    markFail: "Couldn't update that — try again.",
   },
   te: {
     home: "హోమ్", library: "గ్రంథాలయం", requests: "అభ్యర్థనలు", admin: "నిర్వహణ", settings: "సెట్టింగ్‌లు", search: "వెతకండి",
@@ -142,6 +144,8 @@ const STR = {
     getApp: "Android యాప్",
     appLede: "మీ జేబులో అదే గ్రంథాలయం — సిగ్నల్ లేని చోటా వినగలిగే మార్గం. డౌన్‌లోడ్ చేసిన భాగాలు ఇంటర్నెట్ లేకుండా వినవచ్చు.",
     appDownload: "APK డౌన్‌లోడ్",
+    markListened: "విన్నట్టు గుర్తించండి", unmarkListened: "వినలేదని గుర్తించండి",
+    markFail: "అది మార్చలేకపోయాం — మళ్ళీ ప్రయత్నించండి.",
   },
 };
 const t = (k, vars = {}) => String(STR[LANG][k] ?? STR.en[k] ?? k).replace(/\{(\w+)\}/g, (_, v) => vars[v] ?? "");
@@ -537,12 +541,67 @@ async function viewSeries(r, seq) {
         const sub = done
           ? `<span class="ep-sub">${icon("check")}<span>${t("heard")}</span></span>`
           : p ? `<span class="ep-sub">${bar(pctOf(p.position_s, it.duration_s))}<span>${t("left", { d: fmtDur(it.duration_s - p.position_s) })}</span></span>` : "";
-        return `<button type="button" class="ep${done ? " done" : ""}" data-play="${it.id}" data-ep="${it.id}">
+        // The tick is a real toggle: set the flag on, and pressing it again
+        // clears the row so the chapter reads as unheard. It sits BESIDE the
+        // play button, never inside it — a button inside a button is invalid
+        // HTML and swallows the click.
+        const tick = `<button type="button" class="ep-tick${done ? " on" : ""}"
+          data-tick="${it.id}" aria-pressed="${done ? "true" : "false"}"
+          title="${done ? t("unmarkListened") : t("markListened")}"
+          aria-label="${done ? t("unmarkListened") : t("markListened")}">${icon("check")}</button>`;
+        return `<div class="ep-row">
+          <button type="button" class="ep${done ? " done" : ""}" data-play="${it.id}" data-ep="${it.id}">
           <span class="ep-num" data-num="${n}">${n}</span>
           <span class="ep-main"><span class="ep-title">${esc(L.item(it))}</span>${sub}</span>
-          <span class="ep-dur">${fmtDur(it.duration_s)}</span></button>`;
+          <span class="ep-dur">${fmtDur(it.duration_s)}</span></button>${tick}
+        </div>`;
       }).join("")}</div>
     </section>`, L.series(s));
+
+  $$(".ep-tick[data-tick]").forEach((btn) =>
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation(); // the row underneath would otherwise start playing
+      toggleListened(s.id, Number(btn.dataset.tick), btn);
+    }));
+}
+
+/// Mark a chapter listened, or un-mark it by pressing the same tick again.
+/// Un-marking DELETES the progress row rather than setting finished:false: the
+/// server re-derives the flag from the position, so a row left at the end would
+/// immediately read as finished again.
+async function toggleListened(seriesId, itemId, btn) {
+  const d = state.details.get(seriesId);
+  const it = (d && d.items.find((x) => x.id === itemId)) || state.items.get(itemId);
+  if (!it) return;
+
+  const p = state.progress.get(itemId);
+  const done = !!(p && isFinished(p));
+  btn.disabled = true;
+  try {
+    if (done) {
+      await api(`/progress/${itemId}`, { method: "DELETE" });
+      state.progress.delete(itemId);
+    } else {
+      const pos = it.duration_s || 0;
+      await api(`/progress/${itemId}`, {
+        method: "PUT",
+        json: { position_s: pos, finished: true },
+      });
+      state.progress.set(itemId, {
+        item_id: itemId,
+        position_s: pos,
+        finished: true,
+        updated_at: new Date().toISOString(),
+        item: it,
+        series_title: (d && d.series && d.series.title) || "",
+      });
+    }
+    // Re-render this series only: a full route() would jump the page to the top.
+    viewSeries({ name: "series", id: seriesId, params: new URLSearchParams() }, ++renderSeq);
+  } catch {
+    toast(t("markFail"));
+    btn.disabled = false;
+  }
 }
 
 async function viewRequests(_r, seq) {

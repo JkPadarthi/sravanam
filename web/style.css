@@ -276,6 +276,22 @@ textarea { resize: vertical; min-height: 104px; }
 .ep-sub .bar { width: 110px; }
 .ep-sub .i { width: 15px; height: 15px; color: var(--good); }
 .ep-dur { color: var(--ink-3); font-size: 14px; font-variant-numeric: tabular-nums; }
+
+/* ---------- mark as listened (a real toggle, on the row's right) ---------- */
+.ep-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.ep-tick {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  background: var(--surface); border: 1px solid var(--line); color: var(--ink-3);
+  transition: background 140ms, color 140ms, border-color 140ms, transform 90ms;
+}
+.ep-tick .i { width: 18px; height: 18px; opacity: .4; }
+.ep-tick:hover { background: var(--surface-2); color: var(--ink); }
+.ep-tick:hover .i { opacity: .85; }
+.ep-tick:active { transform: scale(.94); }
+.ep-tick.on { background: var(--good-soft); border-color: transparent; color: var(--good); }
+.ep-tick.on .i { opacity: 1; }
+.ep-tick:disabled { opacity: .45; }
+@media (max-width: 760px) { .ep-tick { width: 36px; height: 36px; } }
 .ep.done .ep-num { color: var(--good); background: var(--good-soft); }
 .ep.playing { border-color: rgba(244, 179, 61, .35); background: var(--accent-soft); }
 .ep.playing .ep-num { background: var(--accent); color: var(--accent-ink); }
