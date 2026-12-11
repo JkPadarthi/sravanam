@@ -383,6 +383,57 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// A chapter marked listened, or un-marked by pressing the same tick again.
+  ///
+  /// Un-marking CLEARS the row instead of writing `finished: false`: the server
+  /// derives the flag from the position, so a row left at the end would read as
+  /// finished again on the very next fetch.
+  Future<void> toggleListened(int itemId) async {
+    final existing = resume.where((r) => r.itemId == itemId).firstOrNull;
+    final detail = _detailForItem(itemId);
+    final item = existing?.item ?? detail?.item;
+    if (item == null) return;
+
+    final durationS = existing?.item.durationS ?? detail?.item.durationS ?? 0;
+    final seriesTitle = existing?.seriesTitle ?? detail?.series.title ?? '';
+
+    if (existing?.finished ?? false) {
+      resume = resume.where((r) => r.itemId != itemId).toList();
+      _positions.remove(itemId);
+      notifyListeners();
+      try {
+        await api.clearProgress(itemId);
+      } on ApiException {
+        // Offline: the row comes back with the next successful load. Better a
+        // late un-mark than a failure that loses the tap.
+      }
+      return;
+    }
+
+    _positions[itemId] = durationS;
+    resume = [
+      Resume(
+        itemId: itemId,
+        positionS: durationS,
+        updatedAt: DateTime.now(),
+        item: item,
+        seriesTitle: seriesTitle,
+        finishedFlag: true,
+      ),
+      ...resume.where((r) => r.itemId != itemId),
+    ];
+    notifyListeners();
+    try {
+      await api.putProgress(itemId, durationS, finished: true);
+    } on ApiException {
+      // Same bargain as above.
+    }
+  }
+
+  /// Whether this chapter is currently marked listened.
+  bool isListened(int itemId) =>
+      resume.any((r) => r.itemId == itemId && r.finished);
+
   ({Item item, Series series})? _detailForItem(int itemId) {
     for (final detail in _details.values) {
       for (final item in detail.items) {

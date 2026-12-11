@@ -323,6 +323,23 @@ class _EpisodeRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              // A real toggle beside the row: marking is one tap, pressing the
+              // same tick again clears it. Kept out of the InkWell's onTap so it
+              // cannot start playback by accident.
+              IconButton(
+                tooltip: state.isListened(item.id)
+                    ? context.s('unmarkListened')
+                    : context.s('markListened'),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => state.toggleListened(item.id),
+                icon: Icon(
+                  state.isListened(item.id)
+                      ? Icons.check_circle
+                      : Icons.check_circle_outline,
+                  size: 20,
+                  color: state.isListened(item.id) ? p.good : p.ink3,
+                ),
+              ),
               _DownloadButton(
                 item: item,
                 series: series,
