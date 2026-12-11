@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../actions.dart';
 import '../app_state.dart';
+import '../art_backdrop.dart';
 import '../native_player.dart';
 import '../models.dart';
 import '../player.dart';
@@ -57,16 +58,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
       );
     }
 
+    // The page takes its colour from the playing artwork — the cached copy
+    // when the chapter is downloaded, the catalogue cover otherwise.
+    final coverUri =
+        state.downloads.coverUriOf(series.id) ??
+        series.coverUri(state.baseUrl);
+
     return Scaffold(
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [p.surface2, p.bg, p.bg],
-            stops: const [0, 0.45, 1],
-          ),
-        ),
+      body: ArtBackdrop(
+        image: artImageFor(coverUri),
         child: SafeArea(
           child: StreamBuilder<Duration>(
             stream: playback.positionStream,

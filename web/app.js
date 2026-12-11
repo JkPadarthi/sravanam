@@ -114,6 +114,15 @@ const STR = {
     language: "Language", languageHint: "Series, episode and speaker names, and the app's labels.",
     theme: "Theme", dark: "Dark", light: "Light", account: "Account", signOut: "Sign out",
     sleep: "Sleep", upNext: "Up next: {t}", seriesDone: "You've finished this series. 🙏", h: "h", m: "m",
+    getApp: "Android app", appTitle: "Sravanam for Android",
+    appLede: "The same library in your pocket — and the only way to listen where the signal isn't. Downloaded episodes play offline.",
+    appDownload: "Download APK", appVersion: "Version", appBuilt: "Built", appChecksum: "SHA-256",
+    appSteps: "How to install",
+    appStep1: "Tap Download APK. Chrome may warn about this file type — choose “Download anyway”.",
+    appStep2: "Open the file. When Android asks, allow “Install unknown apps” for your browser.",
+    appStep3: "Open Sravanam and sign in with the account you use here.",
+    appNoBuild: "No build published yet", appNoBuildSub: "The APK appears here after the next release.",
+    appFree: "Free, no ads, no tracking.",
   },
   te: {
     home: "హోమ్", library: "గ్రంథాలయం", requests: "అభ్యర్థనలు", admin: "నిర్వహణ", settings: "సెట్టింగ్‌లు", search: "వెతకండి",
@@ -136,6 +145,15 @@ const STR = {
     language: "భాష", languageHint: "ప్రవచనాలు, భాగాలు, ప్రవచనకర్తల పేర్లు, యాప్‌లోని పదాలు.",
     theme: "థీమ్", dark: "డార్క్", light: "లైట్", account: "ఖాతా", signOut: "సైన్ అవుట్",
     sleep: "నిద్ర", upNext: "తరువాత: {t}", seriesDone: "ఈ ప్రవచనం పూర్తయింది. 🙏", h: "గం", m: "ని",
+    getApp: "Android యాప్", appTitle: "Android కోసం శ్రవణం",
+    appLede: "మీ జేబులో అదే గ్రంథాలయం — సిగ్నల్ లేని చోటా వినగలిగే మార్గం. డౌన్‌లోడ్ చేసిన భాగాలు ఇంటర్నెట్ లేకుండా వినవచ్చు.",
+    appDownload: "APK డౌన్‌లోడ్", appVersion: "వెర్షన్", appBuilt: "నిర్మించినది", appChecksum: "SHA-256",
+    appSteps: "ఎలా ఇన్‌స్టాల్ చేయాలి",
+    appStep1: "“APK డౌన్‌లోడ్” నొక్కండి. Chrome హెచ్చరిస్తే “Download anyway” ఎంచుకోండి.",
+    appStep2: "ఫైల్ తెరవండి. Android అడిగితే, మీ బ్రౌజర్‌కు “Install unknown apps” అనుమతి ఇవ్వండి.",
+    appStep3: "శ్రవణం తెరిచి, ఇక్కడ వాడే ఖాతాతోనే సైన్ ఇన్ అవ్వండి.",
+    appNoBuild: "ఇంకా బిల్డ్ ప్రచురించలేదు", appNoBuildSub: "తదుపరి విడుదల తర్వాత APK ఇక్కడ కనిపిస్తుంది.",
+    appFree: "ఉచితం, ప్రకటనలు లేవు, ట్రాకింగ్ లేదు.",
   },
 };
 const t = (k, vars = {}) => String(STR[LANG][k] ?? STR.en[k] ?? k).replace(/\{(\w+)\}/g, (_, v) => vars[v] ?? "");
@@ -342,7 +360,7 @@ function route() {
   $$("[data-route]").forEach((a) =>
     a.dataset.route === navName ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   collapsePlayer();
-  const views = { home: viewHome, library: viewLibrary, series: viewSeries, requests: viewRequests, admin: viewAdmin, settings: viewSettings };
+  const views = { home: viewHome, library: viewLibrary, series: viewSeries, requests: viewRequests, admin: viewAdmin, settings: viewSettings, app: viewApp };
   (views[r.name] || viewHome)(r, seq);
   window.scrollTo(0, 0);
 }
@@ -605,6 +623,11 @@ function viewSettings() {
         <div class="seg" style="margin-top:14px">${seg("data-theme-set", "dark", t("dark"), theme === "dark")}${seg("data-theme-set", "light", t("light"), theme === "light")}</div>
       </section>
       <section class="card">
+        <h2>${t("getApp")}</h2>
+        <p>${t("appLede")}</p>
+        <a class="btn" href="#/app">${icon("download")} ${t("appDownload")}</a>
+      </section>
+      <section class="card">
         <h2>${t("account")}</h2>
         <p>${esc(state.me.name || "")}${state.me.name ? " · " : ""}${esc(state.me.email)}</p>
         <button type="button" class="btn" id="settingsLogout">${icon("logout")} ${t("signOut")}</button>
@@ -617,6 +640,39 @@ function viewSettings() {
     viewSettings();
   }));
   $("#settingsLogout").addEventListener("click", signOut);
+}
+
+/// The Android download page: the app is the same library, and the only way to
+/// listen offline. Metadata comes from /app/release, which returns
+/// {available:false} until a build is published — that must read as "not yet",
+/// never as an error.
+async function viewApp(_r, seq) {
+  const rel = await api("/app/release");
+  if (stale(seq)) return;
+  const a = rel.data || {};
+  const ready = a.available === true && !!a.version;
+  const built = a.built_at ? new Date(a.built_at).toLocaleDateString(LANG === "te" ? "te-IN" : undefined,
+    { day: "numeric", month: "short", year: "numeric" }) : "";
+
+  const card = ready ? `
+      <div class="app-head">
+        <span class="app-mark" aria-hidden="true">శ్ర</span>
+        <span>
+          <b class="app-name">Sravanam</b>
+          <span class="app-meta">${t("appVersion")} ${esc(a.version)} · ${a.size_mb} MB${built ? ` · ${t("appBuilt")} ${esc(built)}` : ""}</span>
+        </span>
+      </div>
+      ${a.notes ? `<p class="app-notes">${esc(a.notes)}</p>` : ""}
+      <a class="btn btn-primary app-dl" href="/app/download">${icon("download")}<span>${t("appDownload")}</span></a>
+      ${a.sha256 ? `<p class="app-hash">${t("appChecksum")} <code>${esc(a.sha256)}</code></p>` : ""}
+      <h3 class="app-h3">${t("appSteps")}</h3>
+      <ol class="app-steps"><li>${t("appStep1")}</li><li>${t("appStep2")}</li><li>${t("appStep3")}</li></ol>`
+    : `<div class="empty"><b>${t("appNoBuild")}</b><span>${t("appNoBuildSub")}</span></div>`;
+
+  setView(`<h1 class="page-title">${t("appTitle")}</h1>
+    <p class="muted app-lede">${t("appLede")}</p>
+    <section class="section card app-card">${card}</section>
+    <p class="fineprint">${t("appFree")}</p>`, t("appTitle"));
 }
 
 async function viewAdmin(_r, seq) {

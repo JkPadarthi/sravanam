@@ -29,6 +29,11 @@ services:
       MEDIA_ROOT: /media
     volumes:
       - ${MEDIA_DIR:?set MEDIA_DIR in .env}:/media:ro
+      # The published APK, on a durable host dir OUTSIDE this checkout: via
+      # does `git checkout --detach`, so anything untracked here survives, but
+      # a binary in git would tax history forever. Empty = the download page
+      # degrades to "no build yet", which is a valid state.
+      - ${APK_HOST_DIR:-/home/Bunny/Hermes/data/sravanam/apk}:/data/apk:ro
     depends_on:
       db:
         condition: service_healthy

@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     media_url_ttl_minutes: int = 60 * 6
     media_root: str = "/media"
     web_root: str = "web"
+    # The published Android APK and its apk.json (read-only host mount).
+    apk_dir: str = "/data/apk"
     # Resized cover art is cached here (the media mount is read-only).
     cache_dir: str = "/tmp/sravanam-cache"
     cover_px: int = 800
