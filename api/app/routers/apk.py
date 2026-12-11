@@ -64,7 +64,7 @@ def apk_info() -> dict | None:
     return info
 
 
-@router.get("/app/release")
+@router.api_route("/app/release", methods=["GET", "HEAD"])
 def app_release():
     """Public: what the download page needs, without listing the directory."""
     return JSONResponse(apk_info() or {"available": False})
@@ -76,7 +76,7 @@ def app_page():
     return RedirectResponse("/#/app")
 
 
-@router.get("/app/download")
+@router.api_route("/app/download", methods=["GET", "HEAD"])
 def download_apk():
     """The APK itself.
 
