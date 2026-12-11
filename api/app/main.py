@@ -51,9 +51,15 @@ def index() -> HTMLResponse:
     Stamping with the newest mtime means a deploy cannot ship stale UI.
     """
     html = (_WEB_ROOT / "index.html").read_text(encoding="utf-8")
-    stamp = int(
-        max((_WEB_ROOT / name).stat().st_mtime for name in ("app.js", "style.css"))
+    assets = (
+        "app.js",
+        "style.css",
+        "favicon-32.png",
+        "apple-touch-icon.png",
+        "icon-192.png",
+        "icon-512.png",
     )
+    stamp = int(max((_WEB_ROOT / n).stat().st_mtime for n in assets if (_WEB_ROOT / n).is_file()))
     return HTMLResponse(re.sub(r"\?v=\d+", f"?v={stamp}", html))
 
 

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Saffron from the "night pantry" palette; matches the in-app accent. -->
-    <color name="ic_launcher_background">#F4B33D</color>
+    <!-- The icon's own fir green, so the adaptive background matches the artwork
+         and the gold glyph sits on dark rather than on gold. -->
+    <color name="ic_launcher_background">#16211E</color>
     <color name="sravanam_splash">#0E1715</color>
 </resources>
