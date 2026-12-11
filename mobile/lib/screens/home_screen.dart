@@ -48,18 +48,11 @@ class HomeScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(20, 14, 14, 4),
                 child: Row(
                   children: [
-                    Container(
+                    Image.asset(
+                      'assets/icon.png',
                       width: 38,
                       height: 38,
-                      decoration: BoxDecoration(
-                        color: p.accent,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        Config.brandMark,
-                        style: T.display(17, color: p.accentInk, wght: 600),
-                      ),
+                      filterQuality: FilterQuality.medium,
                     ),
                     const SizedBox(width: 11),
                     Expanded(

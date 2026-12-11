@@ -242,7 +242,7 @@ def app_page():
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="/"><span class="brand-mark">శ్ర</span><span>Sravanam</span></a>
+    <a class="brand" href="/"><img class="brand-mark" src="/icon-192.png" alt="" width="32" height="32" /><span>Sravanam</span></a>
     <nav class="nav" aria-label="Main">
       <a href="/">Home</a>
       <a href="/#/library">Library</a>

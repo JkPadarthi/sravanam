@@ -2,34 +2,38 @@
 """Every Sravanam icon, derived from one file.
 
 `brand/icon-1024.png` is the source of record — the macOS app icon, drawn by
-`macos-wrapper/make-icon.swift` (శ్ర in Tiro Telugu on the app's own fir green).
-This script carves the web favicons and the Android launcher out of it, so the
-phone, the browser tab and the Dock cannot drift apart.
+`macos-wrapper/make-icon.swift`: a fir-green plate, a muted gold medallion, and
+శ్ర in fine gold line work. This script carves the web favicons and the Android
+launcher out of it, so the phone, the browser tab and the Dock cannot drift apart.
 
     python3 brand/make-icons.py
 
-Android needs two different things and getting them confused is why adaptive
-icons look wrong: the legacy `ic_launcher.png` is the whole artwork, while
-`ic_launcher_foreground.png` is the glyph alone on transparency, sized to sit
-inside the 66 % safe zone the launcher may crop to.
+Two traps this script exists to avoid:
+
+1. Android's adaptive icon is a BACKGROUND colour plus a FOREGROUND layer, and
+   only the middle 66 % of that layer is guaranteed visible. Redrawing the glyph
+   alone on flat green threw the medallion away and left a naked letterform — the
+   artwork belongs in the foreground, not a reconstruction of it.
+2. The foreground must sit inside the safe zone, so the medallion is scaled to
+   the same 63 % of the canvas it occupies on the Mac plate (measured: 192…836 px
+   across a 1024 plate). Under any launcher mask it reads as the Dock icon, which
+   is the whole point.
 """
 
 from __future__ import annotations
 
-import io
 from pathlib import Path
 
-from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "brand" / "icon-1024.png"
 WEB = ROOT / "web"
 RES = ROOT / "mobile" / "android" / "app" / "src" / "main" / "res"
-TELUGU_WOFF2 = WEB / "fonts" / "anek-telugu.woff2"
 
-GOLD = (244, 179, 61, 255)  # --accent
-DARK = (22, 33, 30, 255)  # --surface, the icon's own background family
+DARK = (22, 33, 30)  # the plate's own corner, used as the adaptive background
+MEDALLION_RATIO = 0.63  # medallion diameter ÷ plate width, measured off the art
+FEATHER = 10  # px of soft rim on the cut-out disc
 
 
 def rounded(img: Image.Image, radius_ratio: float = 0.22) -> Image.Image:
@@ -44,48 +48,30 @@ def rounded(img: Image.Image, radius_ratio: float = 0.22) -> Image.Image:
     return out
 
 
-def telugu_font(px: int) -> ImageFont.FreeTypeFont:
-    """The site's own Telugu face, converted out of woff2 once."""
-    ttf = TTFont(str(TELUGU_WOFF2))
-    ttf.flavor = None  # drop the woff2 wrapper so PIL can read it
-    buf = io.BytesIO()
-    ttf.save(buf)
-    buf.seek(0)
-    return ImageFont.truetype(buf, px)
+def medallion(src: Image.Image) -> Image.Image:
+    """The gold disc and glyph, cut out of the plate with a feathered rim."""
+    side = src.size[0]
+    radius = int(side * MEDALLION_RATIO / 2) + FEATHER
+    mid = side // 2
+    disc = src.crop((mid - radius, mid - radius, mid + radius, mid + radius)).convert("RGBA")
+
+    d = disc.size[0]
+    mask = Image.new("L", (d, d), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, d - 1, d - 1), fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(FEATHER / 2))
+
+    # The blur softens the whole disc, not just its rim, so put the interior back.
+    solid = Image.new("L", (d, d), 0)
+    inset = int(d * 0.10)
+    ImageDraw.Draw(solid).ellipse((inset, inset, d - 1 - inset, d - 1 - inset), fill=255)
+    disc.putalpha(Image.composite(solid, mask, solid))
+    return disc
 
 
 def write(img: Image.Image, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     img.save(path, optimize=True)
     print(f"  {path.relative_to(ROOT)}  {img.size[0]}×{img.size[1]}  {path.stat().st_size:,} B")
-
-
-def glyph_image(canvas_px: int, fill_ratio: float) -> Image.Image:
-    """The శ్ర glyph alone, centred on its INK and scaled to `fill_ratio`.
-
-    PIL anchors text on font metrics, which for Telugu puts the ink well above
-    centre — the first pass landed high and clipped the safe zone. Rendering big,
-    cropping to the ink box and pasting by that box centres it properly.
-    """
-    work = 1024
-    canvas = Image.new("RGBA", (work, work), (0, 0, 0, 0))
-    ImageDraw.Draw(canvas).text(
-        (work / 2, work / 2), "శ్ర", font=telugu_font(int(work * 0.88)), fill=GOLD, anchor="mm"
-    )
-    ink = canvas.getbbox()
-    if ink is None:
-        raise SystemExit("the Telugu glyph rendered empty — is the font in the repo?")
-    glyph = canvas.crop(ink)
-
-    longest = max(glyph.size)
-    scale = (canvas_px * fill_ratio) / longest
-    glyph = glyph.resize(
-        (max(1, round(glyph.width * scale)), max(1, round(glyph.height * scale))),
-        Image.Resampling.LANCZOS,
-    )
-    out = Image.new("RGBA", (canvas_px, canvas_px), (0, 0, 0, 0))
-    out.paste(glyph, ((canvas_px - glyph.width) // 2, (canvas_px - glyph.height) // 2), glyph)
-    return out
 
 
 def main() -> None:
@@ -101,20 +87,24 @@ def main() -> None:
     # iOS masks apple-touch-icons itself; pre-rounding it shows dark corners.
     write(src.resize((180, 180), Image.Resampling.LANCZOS), WEB / "apple-touch-icon.png")
 
-    print("android launcher (full artwork):")
+    print("android launcher (full artwork, for pre-8.0 and unmasked launchers):")
     for density, px in (
         ("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)
     ):
         write(src.resize((px, px), Image.Resampling.LANCZOS), RES / f"mipmap-{density}" / "ic_launcher.png")
 
-    print("android adaptive foreground (glyph only, inside the safe zone):")
+    print("android adaptive foreground (medallion + glyph, inside the safe zone):")
+    disc = medallion(src)
     for density, px in (
         ("mdpi", 108), ("hdpi", 162), ("xhdpi", 216), ("xxhdpi", 324), ("xxxhdpi", 432)
     ):
-        # 58 % still clears the 66 % safe zone a launcher may crop to, with more presence.
-        write(glyph_image(px, 0.58), RES / f"mipmap-{density}" / "ic_launcher_foreground.png")
+        target = round(px * MEDALLION_RATIO)
+        d = disc.resize((target, target), Image.Resampling.LANCZOS)
+        canvas = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+        canvas.paste(d, ((px - target) // 2, (px - target) // 2), d)
+        write(canvas, RES / f"mipmap-{density}" / "ic_launcher_foreground.png")
 
-    print("\nremember: values/colors.xml ic_launcher_background must match DARK "
+    print("\nremember: values/colors.xml ic_launcher_background must stay "
           f"#{DARK[0]:02X}{DARK[1]:02X}{DARK[2]:02X}")
 
 

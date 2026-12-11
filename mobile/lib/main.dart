@@ -69,7 +69,7 @@ class Splash extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(Config.brandMark, style: T.display(46, color: p.accent, wght: 600)),
+            Image.asset('assets/icon.png', width: 88, height: 88, filterQuality: FilterQuality.medium),
             const SizedBox(height: 10),
             Text(Config.appName, style: T.display(24, color: p.ink, wght: 650)),
             const SizedBox(height: 26),

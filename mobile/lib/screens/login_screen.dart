@@ -88,18 +88,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   children: [
                     Row(
                       children: [
-                        Container(
+                        Image.asset(
+                          'assets/icon.png',
                           width: 46,
                           height: 46,
-                          decoration: BoxDecoration(
-                            color: p.accent,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            Config.brandMark,
-                            style: T.display(20, color: p.accentInk, wght: 600),
-                          ),
+                          filterQuality: FilterQuality.medium,
                         ),
                         const SizedBox(width: 12),
                         Text(
