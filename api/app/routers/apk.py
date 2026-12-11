@@ -29,6 +29,10 @@ from app.config import settings
 router = APIRouter(tags=["app"])
 
 APK_NAME = "sravanam.apk"
+# The macOS app ships as a zip of the .app bundle; `ditto` on the Mac preserves
+# the bundle's structure and code signature, which `zip` from the CLI does not
+# always manage.
+MAC_ZIP = "sravanam-mac.zip"
 
 
 def _dir() -> Path:
@@ -47,24 +51,22 @@ def _pretty_date(raw: str | None) -> str:
         return raw[:10]
 
 
-def apk_info() -> dict | None:
-    """Metadata for the download card, or `None` when nothing is published.
+def _artifact(path: Path, manifest: Path) -> dict | None:
+    """Metadata for one published build, or `None` when it is not there.
 
-    Every caller treats a missing build as "no card". A missing or corrupt
-    binary must cost the download button, never the page and never a 500.
+    Both the APK and the macOS zip go through this: whatever the platform, a
+    missing binary must cost a download button, never the page, never a 500.
     """
-    apk = _dir() / APK_NAME
-    if not apk.is_file():
+    if not path.is_file():
         return None
 
     info: dict = {
         "version": "",
-        "size_bytes": apk.stat().st_size,
+        "size_bytes": path.stat().st_size,
         "built_at": "",
         "notes": "",
         "sha256": "",
     }
-    manifest = _dir() / "apk.json"
     if manifest.is_file():
         try:
             info.update(
@@ -76,6 +78,14 @@ def apk_info() -> dict | None:
     info["available"] = True
     info["size_mb"] = round(info["size_bytes"] / (1024 * 1024), 1)
     return info
+
+
+def apk_info() -> dict | None:
+    return _artifact(_dir() / APK_NAME, _dir() / "apk.json")
+
+
+def mac_info() -> dict | None:
+    return _artifact(_dir() / MAC_ZIP, _dir() / "mac.json")
 
 
 @router.api_route("/app/release", methods=["GET", "HEAD"])
@@ -123,6 +133,39 @@ _STEPS = (
     "Open Sravanam and sign in with the account you use on the web.",
 )
 
+_MAC_STEPS = (
+    "Download the zip and double-click it — you get <b>Sravanam.app</b>.",
+    "Drag it to <b>Applications</b>. The first time, <b>right-click &rarr; Open</b>: "
+    "the app is signed ad-hoc, not notarised by a paid Apple developer account, so "
+    "macOS warns the first launch.",
+    "Open Sravanam and sign in with the account you use on the web.",
+)
+
+
+@router.api_route("/app/mac/release", methods=["GET", "HEAD"])
+def mac_release():
+    """Public: what the macOS card needs. Absent build reads as unavailable."""
+    return JSONResponse(mac_info() or {"available": False})
+
+
+@router.api_route("/app/download/mac", methods=["GET", "HEAD"])
+def download_mac():
+    """The macOS app as a zip of the .app bundle.
+
+    Not notarised — it is ad-hoc signed, so macOS will ask the listener to
+    right-click → Open the first time. The page says so rather than pretending.
+    """
+    zipped = _dir() / MAC_ZIP
+    if not zipped.is_file():
+        raise HTTPException(404, "no macOS build published yet")
+
+    version = (mac_info() or {}).get("version") or ""
+    return FileResponse(
+        zipped,
+        media_type="application/zip",
+        filename=f"sravanam-mac-v{version}.zip" if version else "sravanam-mac.zip",
+    )
+
 
 @router.get("/app", response_class=HTMLResponse)
 def app_page():
@@ -131,36 +174,47 @@ def app_page():
     Not an SPA route on purpose: the point of this page is the person who has
     never signed in, so it cannot live behind the sign-in wall.
     """
-    info = apk_info()
-    if info and info.get("version"):
+    def card_for(info: dict | None, kind: str) -> str:
+        """One download card; `kind` is "android" or "mac". Same shape for both."""
+        if not (info and info.get("version")):
+            what = "APK" if kind == "android" else "macOS app"
+            return (
+                f'<div class="empty">No build published yet — the {what} appears '
+                "here after the next release.</div>"
+            )
         built = _pretty_date(info.get("built_at"))
-        card = f"""
+        label = "Download APK" if kind == "android" else "Download for Mac"
+        href = "/app/download" if kind == "android" else "/app/download/mac"
+        platform = (
+            "Android" if kind == "android" else "macOS 13+ · Apple silicon &amp; Intel"
+        )
+        steps = _STEPS if kind == "android" else _MAC_STEPS
+        return f"""
       <div class="head">
         <span class="mark" aria-hidden="true">శ్ర</span>
         <span>
-          <div class="name">Sravanam</div>
+          <div class="name">Sravanam for {platform}</div>
           <div class="meta">Version {escape(info['version'])} · {info['size_mb']} MB</div>
           {('<div class="meta">Built ' + escape(built) + '</div>') if built else ''}
         </span>
       </div>
       {('<p class="notes">' + escape(info['notes']) + '</p>') if info.get('notes') else ''}
-      <a class="btn" href="/app/download" download>&#11015; Download APK</a>
+      <a class="btn" href="{href}" download>&#11015; {label}</a>
       {('<p class="hash">SHA-256 <code>' + escape(info['sha256']) + '</code></p>')
        if info.get('sha256') else ''}
       <h2>How to install</h2>
-      <ol>{''.join(f'<li>{s}</li>' for s in _STEPS)}</ol>"""
-    else:
-        card = '<div class="empty">No build published yet — the APK appears here after the next release.</div>'
+      <ol>{''.join(f'<li>{s}</li>' for s in steps)}</ol>"""
 
     html = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sravanam for Android</title><style>{_STYLE}</style></head>
+<title>Sravanam — get the app</title><style>{_STYLE}</style></head>
 <body><main>
-<h1>Sravanam for Android</h1>
-<p class="sub">The same library in your pocket — and the way to listen where the
-signal isn't. Downloaded episodes play offline.</p>
-<section class="card">{card}</section>
+<h1>Get Sravanam</h1>
+<p class="sub">The same library on your phone and your Mac — and the way to listen
+where the signal isn't. Downloaded episodes play offline on Android.</p>
+<section class="card">{card_for(apk_info(), "android")}</section>
+<section class="card">{card_for(mac_info(), "mac")}</section>
 <footer>Free, no ads, no tracking. &nbsp;·&nbsp; <a href="/">Open the web player</a></footer>
 </main></body></html>"""
     return HTMLResponse(html)
