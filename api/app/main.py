@@ -1,5 +1,9 @@
+import re
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import models  # noqa: F401
@@ -29,6 +33,28 @@ if settings.cors_origins:
 @app.get("/health")
 def health():
     return {"status": "ok", "app": settings.app_name}
+
+
+_WEB_ROOT = Path(settings.web_root)
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def index() -> HTMLResponse:
+    """The web client, with its asset stamp derived from the assets themselves.
+
+    `index.html` links `/app.js?v=N` and `/style.css?v=N`, and those files are
+    served with `Cache-Control: max-age=14400`. The token used to be edited by
+    hand, so forgetting it left every open client — browsers and the Mac app
+    alike — running the previous build for four hours after a change that was
+    already live.
+
+    Stamping with the newest mtime means a deploy cannot ship stale UI.
+    """
+    html = (_WEB_ROOT / "index.html").read_text(encoding="utf-8")
+    stamp = int(
+        max((_WEB_ROOT / name).stat().st_mtime for name in ("app.js", "style.css"))
+    )
+    return HTMLResponse(re.sub(r"\?v=\d+", f"?v={stamp}", html))
 
 
 app.include_router(auth.router)
