@@ -36,8 +36,14 @@ done
 echo "==> bundle"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -swift-version 5 -o "$APP/Contents/MacOS/$NAME" main.swift \
-  -framework Cocoa -framework WebKit
+# Universal: the app is tiny, and "works on Intel too" is either true or a lie on
+# the download page. One binary for both arches.
+for arch in arm64 x86_64; do
+  swiftc -O -swift-version 5 -target "${arch}-apple-macos13.0" \
+    -o "$BUILD/Sravanam-$arch" main.swift -framework Cocoa -framework WebKit
+done
+lipo -create -output "$APP/Contents/MacOS/$NAME" "$BUILD/Sravanam-arm64" "$BUILD/Sravanam-x86_64"
+lipo -info "$APP/Contents/MacOS/$NAME"
 cp Info.plist "$APP/Contents/Info.plist"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
