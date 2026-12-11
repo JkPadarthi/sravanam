@@ -37,10 +37,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1180, height: 820),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+      // NOT .fullSizeContentView: that lets the page draw underneath the
+      // close/minimise/zoom buttons, so the site's own శ్ర mark and title
+      // collided with the green button, and the traffic lights sat at a 12 pt
+      // inset instead of the platform's 17 pt. A real titlebar reserves the
+      // strip and the page starts below it.
+      styleMask: [.titled, .closable, .miniaturizable, .resizable],
       backing: .buffered,
       defer: false)
     window.title = "Sravanam"
+    // The page shows its own brand and title immediately below this strip;
+    // printing the name twice was the other half of what looked wrong.
+    window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
     window.backgroundColor = NSColor(
       srgbRed: 14.0 / 255, green: 23.0 / 255, blue: 21.0 / 255, alpha: 1)
@@ -49,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     window.center()
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
+
+    logGeometry()
 
     buildMenu()
     web.load(URLRequest(url: homeURL))
@@ -85,6 +95,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   }
 
   // MARK: - menu
+
+  // MARK: - geometry check
+
+  /// Writes the titlebar reservation to ~/Library/Logs/Sravanam.log.
+  ///
+  /// This is the measurable form of "the buttons have their own strip": with
+  /// .fullSizeContentView the content layout reaches the top of the frame (gap
+  /// ~0) and the page draws under the traffic lights; with a real titlebar the
+  /// gap is the titlebar height and the content starts below.
+  private func logGeometry() {
+    let gap = window.frame.height - window.contentLayoutRect.height
+    // The traffic lights' own frames: the authoritative placement, independent of
+    // screen capture, colour profile, or whether the window is focused.
+    func frameOf(_ kind: NSWindow.ButtonType) -> String {
+      guard let b = window.standardWindowButton(kind) else { return "none" }
+      return String(format: "x=%.1f y=%.1f w=%.1f", b.frame.origin.x, b.frame.origin.y, b.frame.width)
+    }
+    let buttons = "close[\(frameOf(.closeButton))] mini[\(frameOf(.miniaturizeButton))] zoom[\(frameOf(.zoomButton))]"
+    let line = String(
+      format: "titlebar reserves %.1f pt; contentLayoutRect h=%.1f frame h=%.1f styleMask=%lu; %@\n",
+      gap, window.contentLayoutRect.height, window.frame.height,
+      window.styleMask.rawValue, buttons)
+    let url = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Logs/Sravanam.log")
+    try? FileManager.default.createDirectory(
+      at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if let handle = try? FileHandle(forWritingTo: url) {
+      handle.seekToEndOfFile()
+      handle.write(Data(line.utf8))
+      try? handle.close()
+    } else {
+      try? Data(line.utf8).write(to: url)
+    }
+    NSLog("%@", line.trimmingCharacters(in: .whitespacesAndNewlines))
+  }
 
   @objc private func reload(_ sender: Any?) { web.reload() }
   @objc private func goBack(_ sender: Any?) { if web.canGoBack { web.goBack() } }
