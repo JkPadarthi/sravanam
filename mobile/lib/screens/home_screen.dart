@@ -34,6 +34,10 @@ class HomeScreen extends StatelessWidget {
         ? state.user!.name.split(' ').first
         : '';
 
+    // Only started, unfinished chapters reach the rail. The gate and the list
+    // now come from the same rule, so a finished chapter cannot slip through.
+    final cont = continueItems(state.resume);
+
     return RefreshIndicator(
       color: p.accent,
       backgroundColor: p.surface,
@@ -103,9 +107,9 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
 
-          if (state.resume.any((r) => !r.finished)) ...[
+          if (cont.isNotEmpty) ...[
             SliverToBoxAdapter(child: SectionTitle(s('continueListening'))),
-            SliverToBoxAdapter(child: _ResumeRail(items: state.resume)),
+            SliverToBoxAdapter(child: _ResumeRail(items: cont)),
           ],
 
           SliverToBoxAdapter(child: SectionTitle(s('allSeries'))),

@@ -16,6 +16,20 @@ enum LibrarySort {
 /// A filter sentinel: a real category is never named this.
 const String kInProgressFilter = '_progress';
 
+/// The rows that belong in "Continue listening".
+///
+/// A chapter counts only if it was actually started and is not finished. The
+/// rail used to render `state.resume` whole, gated by a single "is anything
+/// unfinished" test — so a chapter finished on the website, on another phone,
+/// or by tapping the tick stayed in the rail showing "0s left".
+///
+/// Mirrors the web rule in `web/app.js` (`resumeList`): `position_s > 5` and
+/// `!isFinished(p)`.
+List<Resume> continueItems(List<Resume> rows) => [
+  for (final r in rows)
+    if (!r.finished && r.positionS > 5) r,
+];
+
 /// Pure view-model for the library: filter → search → sort.
 ///
 /// Kept out of the widget so the rules can be tested without a phone: the
