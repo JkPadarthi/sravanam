@@ -94,36 +94,29 @@ def app_release():
     return JSONResponse(apk_info() or {"available": False})
 
 
-_STYLE = """
-:root{--spruce:#0f1a16;--surface:#16211e;--line:#ffffff1f;--ink:#e8e6df;
-  --ink-2:#a9b8b1;--muted:#9aa79f;--saffron:#f4b33d;--saffron-ink:#1c1405}
-*{box-sizing:border-box}
-body{margin:0;background:radial-gradient(80% 55% at 80% 0%,#f4b33d1a,transparent 60%),var(--spruce);
-  color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-main{max-width:38rem;margin:0 auto;padding:3.2rem 1.25rem 4rem}
-h1{font-size:2rem;line-height:1.15;margin:0 0 .4rem;letter-spacing:-.02em}
-.sub{color:var(--muted);margin:0 0 2rem}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:24px}
-.head{display:flex;align-items:center;gap:14px}
-.mark{display:inline-grid;place-items:center;width:52px;height:52px;border-radius:14px;
-  background:var(--saffron);color:var(--saffron-ink);font-size:22px;flex-shrink:0}
-.name{font-weight:700;font-size:19px;line-height:1.2}
-.meta{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
-.notes{color:var(--ink-2);font-size:15px;margin:16px 0 0}
-.btn{display:inline-flex;align-items:center;gap:9px;margin-top:20px;height:48px;padding:0 22px;
-  border-radius:999px;background:var(--saffron);color:var(--saffron-ink);font-weight:650;
-  text-decoration:none;font-size:16px}
-.btn:hover{background:#f7bf55}
-.hash{color:var(--muted);font-size:12px;margin:12px 0 0;overflow-wrap:anywhere}
-.hash code{display:inline-block;background:#00000038;padding:3px 7px;border-radius:5px;
-  font-size:11.5px;word-break:break-all;line-height:1.5}
-h2{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
-  margin:26px 0 8px;font-weight:650}
-ol{margin:0;padding-left:20px;color:var(--ink-2);font-size:15px}
-ol li{margin-bottom:6px}
-.empty{color:var(--muted);text-align:center;padding:26px 0}
-footer{margin-top:2.5rem;color:var(--muted);font-size:13.5px}
-footer a{color:var(--saffron)}
+_PAGE_STYLE = """
+/* Only the scaffolding this page needs; everything else — fonts, colours,
+   .card, .btn, .page-title, .brand, .eyebrow — comes from /style.css so this
+   page cannot drift away from the rest of the site. */
+.wrap { max-width: 720px; margin: 0 auto; padding: 40px 20px 64px; }
+.wrap .brand { margin-bottom: 26px; text-decoration: none; }
+.lede { color: var(--ink-2); font-size: 16.5px; line-height: 1.5; margin: 12px 0 28px; max-width: 52ch; }
+.card + .card { margin-top: 18px; }
+.head { display: flex; align-items: center; gap: 14px; }
+.mark { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 14px;
+        background: var(--accent); color: var(--accent-ink); font-family: var(--te);
+        font-size: 22px; font-weight: 400; flex-shrink: 0; }
+.name { font-family: var(--display); font-weight: 700; font-stretch: 85%; font-size: 20px; line-height: 1.2; }
+.meta { color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.notes { color: var(--ink-2); font-size: 14.5px; margin: 16px 0 0; }
+.card .btn { margin-top: 20px; text-decoration: none; }
+.card .eyebrow { margin: 24px 0 8px; }
+.hash { color: var(--ink-3); font-size: 12px; margin: 12px 0 0; overflow-wrap: anywhere; }
+.hash code { display: inline-block; background: var(--surface-2); border: 1px solid var(--line);
+             padding: 3px 7px; border-radius: 8px; font-size: 11.5px; word-break: break-all; line-height: 1.5; }
+.steps { margin: 0; padding-left: 20px; color: var(--ink-2); font-size: 14.5px; line-height: 1.6; }
+.steps li { margin-bottom: 6px; }
+.empty { color: var(--ink-3); text-align: center; padding: 26px 0; }
 """
 
 _STEPS = (
@@ -199,23 +192,35 @@ def app_page():
         </span>
       </div>
       {('<p class="notes">' + escape(info['notes']) + '</p>') if info.get('notes') else ''}
-      <a class="btn" href="{href}" download>&#11015; {label}</a>
+      <a class="btn btn-primary" href="{href}" download>&#11015; {label}</a>
       {('<p class="hash">SHA-256 <code>' + escape(info['sha256']) + '</code></p>')
        if info.get('sha256') else ''}
-      <h2>How to install</h2>
-      <ol>{''.join(f'<li>{s}</li>' for s in steps)}</ol>"""
+      <h2 class="eyebrow">How to install</h2>
+      <ol class="steps">{''.join(f'<li>{s}</li>' for s in steps)}</ol>"""
 
     html = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sravanam — get the app</title><style>{_STYLE}</style></head>
-<body><main>
-<h1>Get Sravanam</h1>
-<p class="sub">The same library on your phone and your Mac — and the way to listen
+<title>Sravanam — get the app</title>
+<link rel="stylesheet" href="/style.css?v=7">
+<style>{_PAGE_STYLE}</style>
+<script>
+  /* Same stored preference the web player uses, applied before first paint so
+     this page does not flash dark at someone who chose the light theme. */
+  try {{
+    var t = JSON.parse(localStorage.getItem("sravanam_theme") || "null");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  }} catch (e) {{}}
+</script>
+</head>
+<body><main class="wrap">
+<a class="brand brand-lg" href="/"><span class="brand-mark">శ్ర</span><span>Sravanam</span></a>
+<h1 class="page-title">Get the app</h1>
+<p class="lede">The same library on your phone and your Mac — and the way to listen
 where the signal isn't. Downloaded episodes play offline on Android.</p>
 <section class="card">{card_for(apk_info(), "android")}</section>
 <section class="card">{card_for(mac_info(), "mac")}</section>
-<footer>Free, no ads, no tracking. &nbsp;·&nbsp; <a href="/">Open the web player</a></footer>
+<p class="fineprint">Free, no ads, no tracking. &nbsp;·&nbsp; <a href="/">Open the web player</a></p>
 </main></body></html>"""
     return HTMLResponse(html)
 
