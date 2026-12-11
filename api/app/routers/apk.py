@@ -117,7 +117,20 @@ _PAGE_STYLE = """
              padding: 3px 7px; border-radius: 8px; font-size: 11.5px; word-break: break-all; line-height: 1.5; }
 .steps { margin: 0; padding-left: 20px; color: var(--ink-2); font-size: 14.5px; line-height: 1.6; }
 .steps li { margin-bottom: 6px; }
+.main { padding-bottom: 64px; }
+.top-actions { margin-left: auto; }
 .empty { color: var(--ink-3); text-align: center; padding: 26px 0; }
+"""
+
+# The site hides the top nav below 760 px and shows this instead; /app carries
+# both so a phone still has somewhere to go.
+_TABBAR = """
+<nav class="tabbar" aria-label="Sections">
+  <a href="/"><svg class="i" viewBox="0 0 24 24"><path d="M3 10.2 12 3l9 7.2V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
+  <a href="/#/library"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="4" height="16" rx="1"/><rect x="9" y="4" width="4" height="16" rx="1"/><path d="m15.5 5.2 3.8-1 3.2 15.3-3.8 1z"/></svg><span>Library</span></a>
+  <a href="/#/requests"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6M9 10h6"/></svg><span>Requests</span></a>
+  <a href="/app" aria-current="page"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg><span>App</span></a>
+</nav>
 """
 
 _STEPS = (
@@ -223,15 +236,74 @@ def app_page():
   }} catch (e) {{}}
 </script>
 </head>
-<body><main class="wrap">
-<a class="brand brand-lg" href="/"><span class="brand-mark">శ్ర</span><span>Sravanam</span></a>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/"><span class="brand-mark">శ్ర</span><span>Sravanam</span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/">Home</a>
+      <a href="/#/library">Library</a>
+      <a href="/#/requests">Requests</a>
+      <a href="/app" aria-current="page">App</a>
+      <a href="/#/admin" id="adminLink" hidden>Admin</a>
+    </nav>
+    <form class="top-search" id="appSearch" role="search">
+      <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Search" aria-label="Search the library" />
+    </form>
+    <div class="top-actions">
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle theme"></button>
+    </div>
+  </div>
+</header>
+
+<main class="main">
 <h1 class="page-title">Get the app</h1>
 <p class="lede">The same library on your phone and your Mac — and the way to listen
 where the signal isn't. Downloaded episodes play offline on Android.</p>
 <section class="card">{card_for(apk_info(), "android")}</section>
 <section class="card">{card_for(mac_info(), "mac")}</section>
 <p class="fineprint">Free, no ads, no tracking. &nbsp;·&nbsp; <a href="/">Open the web player</a></p>
-</main></body></html>"""
+</main>
+
+{_TABBAR}
+
+<script>
+  (function () {{
+    var SUN = '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+    var MOON = '<svg class="i" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>';
+    var btn = document.getElementById("themeBtn");
+    function paint() {{
+      btn.innerHTML = document.documentElement.dataset.theme === "light" ? MOON : SUN;
+    }}
+    btn.addEventListener("click", function () {{
+      var next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      document.documentElement.dataset.theme = next;
+      try {{ localStorage.setItem("sravanam_theme", JSON.stringify(next)); }} catch (e) {{}}
+      paint();
+    }});
+    paint();
+
+    document.getElementById("appSearch").addEventListener("submit", function (e) {{
+      e.preventDefault();
+      var q = document.getElementById("q").value.trim();
+      location.href = "/#/library" + (q ? "?q=" + encodeURIComponent(q) : "");
+    }});
+
+    /* Admin is only a link for an admin account, and this page is public: ask
+       the API with the stored token instead of guessing. */
+    try {{
+      var tok = JSON.parse(localStorage.getItem("sravanam_token") || "null");
+      if (tok) {{
+        fetch("/auth/me", {{ headers: {{ Authorization: "Bearer " + tok }} }})
+          .then(function (r) {{ return r.ok ? r.json() : null; }})
+          .then(function (u) {{ if (u && u.is_admin) document.getElementById("adminLink").hidden = false; }})
+          .catch(function () {{}});
+      }}
+    }} catch (e) {{}}
+  }})();
+</script>
+</body></html>"""
     return HTMLResponse(html)
 
 
