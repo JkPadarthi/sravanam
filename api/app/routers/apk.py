@@ -99,7 +99,8 @@ _PAGE_STYLE = """
    .card, .btn, .page-title, .brand, .eyebrow — comes from /style.css so this
    page cannot drift away from the rest of the site. */
 .wrap { max-width: 720px; margin: 0 auto; padding: 40px 20px 64px; }
-.wrap .brand { margin-bottom: 26px; text-decoration: none; }
+.wrap .brand { margin-bottom: 34px; text-decoration: none; }
+.wrap .page-title { margin: 0 0 4px; }
 .lede { color: var(--ink-2); font-size: 16.5px; line-height: 1.5; margin: 12px 0 28px; max-width: 52ch; }
 .card + .card { margin-top: 18px; }
 .head { display: flex; align-items: center; gap: 14px; }
@@ -110,7 +111,7 @@ _PAGE_STYLE = """
 .meta { color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .notes { color: var(--ink-2); font-size: 14.5px; margin: 16px 0 0; }
 .card .btn { margin-top: 20px; text-decoration: none; }
-.card .eyebrow { margin: 24px 0 8px; }
+.card .eyebrow { margin: 26px 0 10px; padding-top: 22px; border-top: 1px solid var(--line); }
 .hash { color: var(--ink-3); font-size: 12px; margin: 12px 0 0; overflow-wrap: anywhere; }
 .hash code { display: inline-block; background: var(--surface-2); border: 1px solid var(--line);
              padding: 3px 7px; border-radius: 8px; font-size: 11.5px; word-break: break-all; line-height: 1.5; }
@@ -178,9 +179,10 @@ def app_page():
         built = _pretty_date(info.get("built_at"))
         label = "Download APK" if kind == "android" else "Download for Mac"
         href = "/app/download" if kind == "android" else "/app/download/mac"
-        platform = (
-            "Android" if kind == "android" else "macOS 13+ · Apple silicon &amp; Intel"
-        )
+        require = "" if kind == "android" else "macOS 13+ · Apple silicon &amp; Intel"
+        platform = "Android" if kind == "android" else "macOS"
+        # Built date and platform floor share one line; either can be missing.
+        second = " · ".join(p for p in (escape(built) if built else "", require) if p)
         steps = _STEPS if kind == "android" else _MAC_STEPS
         return f"""
       <div class="head">
@@ -188,7 +190,7 @@ def app_page():
         <span>
           <div class="name">Sravanam for {platform}</div>
           <div class="meta">Version {escape(info['version'])} · {info['size_mb']} MB</div>
-          {('<div class="meta">Built ' + escape(built) + '</div>') if built else ''}
+          {('<div class="meta">' + second + '</div>') if second else ''}
         </span>
       </div>
       {('<p class="notes">' + escape(info['notes']) + '</p>') if info.get('notes') else ''}
