@@ -181,16 +181,24 @@ def app_page():
         href = "/app/download" if kind == "android" else "/app/download/mac"
         require = "" if kind == "android" else "macOS 13+ · Apple silicon &amp; Intel"
         platform = "Android" if kind == "android" else "macOS"
-        # Built date and platform floor share one line; either can be missing.
-        second = " · ".join(p for p in (escape(built) if built else "", require) if p)
+        # One line each: version, built date, and the platform floor for macOS.
+        # Joined into one line, "Apple silicon & Intel" wrapped mid-phrase at 390 px.
+        metas = "".join(
+            f'<div class="meta">{line}</div>'
+            for line in (
+                f"Version {escape(info['version'])} · {info['size_mb']} MB",
+                escape(built) if built else "",
+                require,
+            )
+            if line
+        )
         steps = _STEPS if kind == "android" else _MAC_STEPS
         return f"""
       <div class="head">
         <span class="mark" aria-hidden="true">శ్ర</span>
         <span>
           <div class="name">Sravanam for {platform}</div>
-          <div class="meta">Version {escape(info['version'])} · {info['size_mb']} MB</div>
-          {('<div class="meta">' + second + '</div>') if second else ''}
+          {metas}
         </span>
       </div>
       {('<p class="notes">' + escape(info['notes']) + '</p>') if info.get('notes') else ''}
