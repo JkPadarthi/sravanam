@@ -105,7 +105,8 @@ h1{font-size:2rem;line-height:1.15;margin:0 0 .4rem;letter-spacing:-.02em}
   text-decoration:none;font-size:16px}
 .btn:hover{background:#f7bf55}
 .hash{color:var(--muted);font-size:12px;margin:12px 0 0;overflow-wrap:anywhere}
-.hash code{background:#00000038;padding:2px 6px;border-radius:5px}
+.hash code{display:inline-block;background:#00000038;padding:3px 7px;border-radius:5px;
+  font-size:11.5px;word-break:break-all;line-height:1.5}
 h2{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
   margin:26px 0 8px;font-weight:650}
 ol{margin:0;padding-left:20px;color:var(--ink-2);font-size:15px}
@@ -138,13 +139,14 @@ def app_page():
         <span class="mark" aria-hidden="true">శ్ర</span>
         <span>
           <div class="name">Sravanam</div>
-          <div class="meta">Version {escape(info['version'])} · {info['size_mb']} MB{(
-            ' · built ' + escape(built)) if built else ''}</div>
+          <div class="meta">Version {escape(info['version'])} · {info['size_mb']} MB</div>
+          {('<div class="meta">Built ' + escape(built) + '</div>') if built else ''}
         </span>
       </div>
       {('<p class="notes">' + escape(info['notes']) + '</p>') if info.get('notes') else ''}
       <a class="btn" href="/app/download" download>&#11015; Download APK</a>
-      <p class="hash">SHA-256 <code>{escape((info.get('sha256') or '')[:32])}…</code></p>
+      {('<p class="hash">SHA-256 <code>' + escape(info['sha256']) + '</code></p>')
+       if info.get('sha256') else ''}
       <h2>How to install</h2>
       <ol>{''.join(f'<li>{s}</li>' for s in _STEPS)}</ol>"""
     else:
