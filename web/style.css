@@ -162,7 +162,9 @@ textarea { resize: vertical; min-height: 104px; }
 .auth { min-height: 100dvh; display: grid; place-items: center; padding: 40px 20px; background: radial-gradient(80% 60% at 80% 0%, var(--accent-soft), transparent 60%), var(--bg); }
 .auth-card { width: 100%; max-width: 440px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 700; font-size: 20px; letter-spacing: -.01em; color: var(--ink); }
-.brand-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-family: var(--te); font-size: 15px; font-weight: 400; }
+/* The header mark now matches the app icon — gold glyph on fir green — instead of
+   the inverse, so the tab, the Dock and the page carry the same mark. */
+.brand-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: #16211E; color: var(--accent); font-family: var(--te); font-size: 15px; font-weight: 400; }
 .brand-lg { margin-bottom: 36px; }
 .auth-title { font-family: var(--display); font-weight: 760; font-stretch: 78%; font-size: clamp(44px, 9vw, 60px); line-height: .98; letter-spacing: -.03em; }
 .auth-title em { font-style: normal; color: var(--accent-text); }
