@@ -17,10 +17,11 @@ Nothing here needs auth: the point is that a stranger can install the app.
 from __future__ import annotations
 
 import json
+from html import escape
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from app.config import settings
 
@@ -70,10 +71,84 @@ def app_release():
     return JSONResponse(apk_info() or {"available": False})
 
 
-@router.get("/app")
+_STYLE = """
+:root{--spruce:#0f1a16;--surface:#16211e;--line:#ffffff1f;--ink:#e8e6df;
+  --ink-2:#a9b8b1;--muted:#9aa79f;--saffron:#f4b33d;--saffron-ink:#1c1405}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(80% 55% at 80% 0%,#f4b33d1a,transparent 60%),var(--spruce);
+  color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:38rem;margin:0 auto;padding:3.2rem 1.25rem 4rem}
+h1{font-size:2rem;line-height:1.15;margin:0 0 .4rem;letter-spacing:-.02em}
+.sub{color:var(--muted);margin:0 0 2rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:24px}
+.head{display:flex;align-items:center;gap:14px}
+.mark{display:inline-grid;place-items:center;width:52px;height:52px;border-radius:14px;
+  background:var(--saffron);color:var(--saffron-ink);font-size:22px;flex-shrink:0}
+.name{font-weight:700;font-size:19px;line-height:1.2}
+.meta{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.notes{color:var(--ink-2);font-size:15px;margin:16px 0 0}
+.btn{display:inline-flex;align-items:center;gap:9px;margin-top:20px;height:48px;padding:0 22px;
+  border-radius:999px;background:var(--saffron);color:var(--saffron-ink);font-weight:650;
+  text-decoration:none;font-size:16px}
+.btn:hover{background:#f7bf55}
+.hash{color:var(--muted);font-size:12px;margin:12px 0 0;overflow-wrap:anywhere}
+.hash code{background:#00000038;padding:2px 6px;border-radius:5px}
+h2{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+  margin:26px 0 8px;font-weight:650}
+ol{margin:0;padding-left:20px;color:var(--ink-2);font-size:15px}
+ol li{margin-bottom:6px}
+.empty{color:var(--muted);text-align:center;padding:26px 0}
+footer{margin-top:2.5rem;color:var(--muted);font-size:13.5px}
+footer a{color:var(--saffron)}
+"""
+
+_STEPS = (
+    "Tap <b>Download APK</b>. Chrome may warn about this type of file — choose "
+    "&ldquo;Download anyway&rdquo;.",
+    "Open the file. When Android asks, allow <b>Install unknown apps</b> for your browser.",
+    "Open Sravanam and sign in with the account you use on the web.",
+)
+
+
+@router.get("/app", response_class=HTMLResponse)
 def app_page():
-    """A shareable, path-shaped URL for the page (the page itself is the SPA)."""
-    return RedirectResponse("/#/app")
+    """The download page, rendered by the server.
+
+    Not an SPA route on purpose: the point of this page is the person who has
+    never signed in, so it cannot live behind the sign-in wall.
+    """
+    info = apk_info()
+    if info and info.get("version"):
+        built = (info.get("built_at") or "")[:10]
+        card = f"""
+      <div class="head">
+        <span class="mark" aria-hidden="true">శ్ర</span>
+        <span>
+          <div class="name">Sravanam</div>
+          <div class="meta">Version {escape(info['version'])} · {info['size_mb']} MB{(
+            ' · built ' + escape(built)) if built else ''}</div>
+        </span>
+      </div>
+      {('<p class="notes">' + escape(info['notes']) + '</p>') if info.get('notes') else ''}
+      <a class="btn" href="/app/download" download>&#11015; Download APK</a>
+      <p class="hash">SHA-256 <code>{escape((info.get('sha256') or '')[:32])}…</code></p>
+      <h2>How to install</h2>
+      <ol>{''.join(f'<li>{s}</li>' for s in _STEPS)}</ol>"""
+    else:
+        card = '<div class="empty">No build published yet — the APK appears here after the next release.</div>'
+
+    html = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sravanam for Android</title><style>{_STYLE}</style></head>
+<body><main>
+<h1>Sravanam for Android</h1>
+<p class="sub">The same library in your pocket — and the way to listen where the
+signal isn't. Downloaded episodes play offline.</p>
+<section class="card">{card}</section>
+<footer>Free, no ads, no tracking. &nbsp;·&nbsp; <a href="/">Open the web player</a></footer>
+</main></body></html>"""
+    return HTMLResponse(html)
 
 
 @router.api_route("/app/download", methods=["GET", "HEAD"])
