@@ -1,6 +1,38 @@
 # Series → book → chapter
 
-**Status:** proposed, awaiting approval. Nothing in this document has been executed.
+**Status:** backend executed and live on 2026-12-12 (commits `75ea444`, `656575a`,
+`8b3d1f6c2a45`). Client book-grouping UI still to come.
+
+**Decisions taken by Jk, 2026-12-11:**
+
+1. **No cross-epic continuation.** Finishing Yuddha ends the Ramayanam; Svargarohana
+   ends the Mahabharatam. Continue stays inside one series.
+2. **The two standalone works are books, not series.** Bhagavad Gita and Srimad
+   Bhagavatam became books of a single `Granthas` series (`sort_order` 900), each
+   keeping its own cover. When Jk has listened and mapped where their chapters end,
+   each can graduate to its own series — that is a two-line move of a book row.
+
+## What actually shipped
+
+| Layer | State |
+|---|---|
+| Schema | `books` table, `items.book_id` (migration `7a2c9e5b4f11`) |
+| Data | 26 series → 3 series + 26 books; **372 items untouched by id**, 12 progress rows intact |
+| Numbering | `items.index_no` renumbered series-wide (Bala 1–7, Ayodhya 8–14 … 42) so installed clients sort correctly (migration `8b3d1f6c2a45`) |
+| Ingest | collection → book → chapter; a flat collection is one grantha; series covers only from collection-root art |
+| API | `/catalog/series` (3 epics + `book_count`), `/catalog/series/{id}` (`items` kept, `books` added), `/catalog/books/{id}`, per-book covers, series-cover fallback to first book |
+| Continue | chapter → next chapter → **next book** → stop at the end of the epic |
+
+Verified on production: `series=3 books=26 items=372 null_book=0 duration=1,272,929 s`
+— identical to before — and `ingest --dry-run` is quiet (0 created, 0 covers changed).
+Rehearsed first on a copy database, including upgrade → downgrade → upgrade.
+
+## Still to do (clients)
+
+The web and app still render a series as one flat list: 42 chapters for the
+Ramayanam, correctly ordered, with the kanda visible in each chapter title. Book
+grouping (sticky kanda headings, `#/series/{id}?book=` deep links, per-book covers in
+the series screen) is the next change and ships as app 1.9.0.
 
 ## The model
 
