@@ -60,8 +60,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     // The page takes its colour from the playing artwork — the cached copy
     // when the chapter is downloaded, the catalogue cover otherwise.
+    // The art of the chapter being heard: its own kanda/parva cover, the cached
+    // copy first so downloads keep their art offline, the epic only as a last
+    // resort. What is playing is a chapter, not the whole epic.
     final coverUri =
-        state.downloads.coverUriOf(series.id) ??
+        state.downloads.coverUriOf(item.artKey) ??
+        state.downloads.coverUriOf('s${series.id}') ??
+        item.bookCoverUri(state.baseUrl) ??
         series.coverUri(state.baseUrl);
 
     return Scaffold(
@@ -102,6 +107,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   baseUrl: state.baseUrl,
                                   size: side,
                                   radius: 24,
+                                  uriOverride: item.bookCoverUri(state.baseUrl),
                                 ),
                               );
                             },

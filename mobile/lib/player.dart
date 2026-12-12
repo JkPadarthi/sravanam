@@ -171,8 +171,11 @@ class PlaybackService extends ChangeNotifier {
     final art = s == null
         ? null
         : artUriFor(
-            local: downloads.coverUriOf(s.id),
-            remote: s.coverUri(Config.apiBase),
+            local: downloads.coverUriOf(item.artKey) ??
+                downloads.coverUriOf('s${s.id}'),
+            // The kanda's own art, so the lock screen matches the app.
+            remote:
+                item.bookCoverUri(Config.apiBase) ?? s.coverUri(Config.apiBase),
           );
     return {
       'id': '${item.id}',

@@ -114,6 +114,18 @@ class Item {
   final int? bookId;
   final String? bookTitle;
 
+  /// Where this chapter's art lives in the offline cache: its kanda/parva when it
+  /// has one, else the series. Art follows the thing being played, not the shelf.
+  String get artKey => bookId == null ? 's$seriesId' : 'b$bookId';
+
+  /// The kanda/parva cover for this chapter, or null when the series has no books.
+  /// Built from the id alone so the player needs no catalogue loaded.
+  Uri? bookCoverUri(String baseUrl) {
+    final id = bookId;
+    if (id == null) return null;
+    return Uri.parse('$baseUrl/catalog/books/$id/cover');
+  }
+
   factory Item.fromJson(Map<String, dynamic> j) => Item(
     id: _ii(j['id']),
     seriesId: _ii(j['series_id']),
@@ -296,10 +308,21 @@ class OfflineItem {
     required this.path,
     required this.bytes,
     required this.at,
+    this.bookId,
   });
 
   final int itemId;
   final int seriesId;
+
+  /// The kanda/parva, kept so a downloaded chapter can still find its own cover
+  /// with no network and no catalogue. Null on downloads made before books.
+  final int? bookId;
+
+  String get artKey => bookId == null ? 's$seriesId' : 'b$bookId';
+
+  Uri? bookCoverUri(String baseUrl) => bookId == null
+      ? null
+      : Uri.parse('$baseUrl/catalog/books/$bookId/cover');
   final String title;
   final String seriesTitle;
   final String path;
@@ -314,6 +337,7 @@ class OfflineItem {
     path: (j['path'] as String?) ?? '',
     bytes: _ii(j['bytes']),
     at: DateTime.tryParse((j['at'] as String?) ?? '') ?? DateTime.now(),
+    bookId: j['book_id'] == null ? null : _ii(j['book_id']),
   );
 
   Map<String, dynamic> toJson() => {
@@ -324,5 +348,6 @@ class OfflineItem {
     'path': path,
     'bytes': bytes,
     'at': at.toIso8601String(),
+    'book_id': bookId,
   };
 }

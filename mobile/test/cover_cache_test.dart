@@ -21,9 +21,9 @@ void main() {
       expect(coverExtFor('application/octet-stream'), 'jpg');
     });
 
-    test('file name carries the series id', () {
-      expect(coverFileName(12, 'image/png'), 'cover_12.png');
-      expect(coverFileName(3, null), 'cover_3.jpg');
+    test('file name carries the art key', () {
+      expect(coverFileName('s12', 'image/png'), 'cover_s12.png');
+      expect(coverFileName('b21', null), 'cover_b21.jpg');
     });
   });
 

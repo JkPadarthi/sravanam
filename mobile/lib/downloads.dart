@@ -71,10 +71,13 @@ String coverExtFor(String? contentType) {
   }
 }
 
-String coverFileName(int seriesId, String? contentType) =>
-    'cover_$seriesId.${coverExtFor(contentType)}';
+/// `key` is an art key from [Item.artKey] — `b21` for a kanda, `s28` for a series.
+String coverFileName(String key, String? contentType) =>
+    'cover_$key.${coverExtFor(contentType)}';
 
-final RegExp _coverName = RegExp(r'^cover_(\d+)\.(png|jpg|webp)$');
+// Group 1 is the key; a bare number is a cover cached before art was per-book,
+// which could only ever have been the series'.
+final RegExp _coverName = RegExp(r'^cover_([sb]?\d+)\.(png|jpg|webp)$');
 
 /// Offline audio, kept in app-private storage.
 ///
@@ -95,8 +98,8 @@ class DownloadStore extends ChangeNotifier {
 
   /// seriesId -> cover file on disk. Built from the directory at load, so a
   /// cover fetched once is never fetched again.
-  final Map<int, String> _covers = {};
-  final Set<int> _coverFetching = {};
+  final Map<String, String> _covers = {};
+  final Set<String> _coverFetching = {};
 
   /// A 170 MB file arrives in thousands of chunks; rebuilding the UI on each
   /// one is wasted frames. A few updates a second still looks live.
@@ -147,16 +150,16 @@ class DownloadStore extends ChangeNotifier {
 
   String? pathOf(int itemId) => _items[itemId]?.path;
 
-  String? coverPathOf(int seriesId) {
-    final path = _covers[seriesId];
+  String? coverPathOf(String artKey) {
+    final path = _covers[artKey];
     if (path == null || !File(path).existsSync()) return null;
     return path;
   }
 
   /// A `file://` URI, because Media3's bitmap loader cannot fetch the remote
   /// cover with the phone offline — which is when downloads matter.
-  Uri? coverUriOf(int seriesId) {
-    final path = coverPathOf(seriesId);
+  Uri? coverUriOf(String artKey) {
+    final path = coverPathOf(artKey);
     return path == null ? null : Uri.file(path);
   }
 
@@ -198,7 +201,9 @@ class DownloadStore extends ChangeNotifier {
         final name = f.uri.pathSegments.last;
         final m = _coverName.firstMatch(name);
         if (m != null) {
-          _covers[int.parse(m.group(1)!)] = f.path;
+          final raw = m.group(1)!;
+          // `cover_28.png` predates books; it is series 28's art.
+          _covers[raw.startsWith('b') || raw.startsWith('s') ? raw : 's$raw'] = f.path;
         } else if (name.startsWith('cover_') && name.endsWith('.part')) {
           // Left by a fetch the app was killed in the middle of.
           f.deleteSync();
@@ -213,22 +218,17 @@ class DownloadStore extends ChangeNotifier {
   /// on the next launch with a connection. One at a time: this is background
   /// work and must not compete with playback for the network.
   Future<void> _fillMissingCovers() async {
-    final missing = {
-      for (final i in _items.values)
-        if (coverPathOf(i.seriesId) == null) i.seriesId,
-    };
-    for (final seriesId in missing) {
-      await _fetchCover(
-        seriesId,
-        Uri.parse('${Config.apiBase}/catalog/series/$seriesId/cover'),
-      );
+    for (final i in _items.values) {
+      final uri = i.bookCoverUri(Config.apiBase) ??
+          Uri.parse('${Config.apiBase}/catalog/series/${i.seriesId}/cover');
+      await _fetchCover(i.artKey, uri);
     }
   }
 
   /// Never throws: a missing cover costs a picture, never a chapter.
-  Future<void> _fetchCover(int seriesId, Uri? uri) async {
-    if (uri == null || coverPathOf(seriesId) != null) return;
-    if (!_coverFetching.add(seriesId)) return;
+  Future<void> _fetchCover(String artKey, Uri? uri) async {
+    if (uri == null || coverPathOf(artKey) != null) return;
+    if (!_coverFetching.add(artKey)) return;
     final client = http.Client();
     File? partial;
     try {
@@ -237,9 +237,9 @@ class DownloadStore extends ChangeNotifier {
           .get(uri)
           .timeout(const Duration(seconds: 30));
       if (response.statusCode != 200 || response.bodyBytes.isEmpty) return;
-      final name = coverFileName(seriesId, response.headers['content-type']);
+      final name = coverFileName(artKey, response.headers['content-type']);
       final target = File('${dir.path}/$name');
-      partial = File('${dir.path}/cover_$seriesId.part');
+      partial = File('${dir.path}/cover_$artKey.part');
       await partial.writeAsBytes(response.bodyBytes, flush: true);
       await partial.rename(target.path);
       partial = null;
@@ -248,13 +248,13 @@ class DownloadStore extends ChangeNotifier {
         await target.delete();
         return;
       }
-      _covers[seriesId] = target.path;
+      _covers[artKey] = target.path;
       notifyListeners();
     } on Object {
       // Offline, 404 for a series without art, a full disk: all just "no art".
     } finally {
       client.close();
-      _coverFetching.remove(seriesId);
+      _coverFetching.remove(artKey);
       if (partial != null) {
         try {
           if (await partial.exists()) await partial.delete();
@@ -268,7 +268,7 @@ class DownloadStore extends ChangeNotifier {
   /// Covers belong to downloaded chapters; once a series has none, its cover
   /// is storage the listener can neither see nor clear.
   Future<void> _pruneCovers() async {
-    final keep = {for (final i in _items.values) i.seriesId};
+    final keep = {for (final i in _items.values) i.artKey};
     final stale = _covers.keys.where((id) => !keep.contains(id)).toList();
     for (final id in stale) {
       final f = File(_covers.remove(id)!);
@@ -348,6 +348,7 @@ class DownloadStore extends ChangeNotifier {
       final saved = OfflineItem(
         itemId: item.id,
         seriesId: series.id,
+        bookId: item.bookId,
         title: item.title,
         seriesTitle: series.title,
         path: target.path,
@@ -358,7 +359,10 @@ class DownloadStore extends ChangeNotifier {
       await _persist();
       // Not awaited: the chapter is downloaded now, whatever the cover does,
       // and a bulk sweep should move straight on to the next chapter.
-      unawaited(_fetchCover(series.id, series.coverUri(Config.apiBase)));
+      unawaited(_fetchCover(
+        item.artKey,
+        item.bookCoverUri(Config.apiBase) ?? series.coverUri(Config.apiBase),
+      ));
       return saved;
     } catch (_) {
       if (sink != null) {

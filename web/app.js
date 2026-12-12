@@ -872,7 +872,8 @@ async function loadItem(id, { autoplay = true } = {}) {
   const s = P.series || { title: "", category: "" };
   $("#plTitle").textContent = L.item(it);
   $("#plSub").textContent = [s.title ? L.series(s) : "", L.speaker(s.speaker)].filter(Boolean).join(" · ");
-  $("#plCover").outerHTML = cover(s, "cover-thumb").replace('class="cover', 'id="plCover" class="cover');
+  $("#plCover").outerHTML = cover(artOf({ item: it }), "cover-thumb")
+    .replace('class="cover', 'id="plCover" class="cover');
   $("#plPrev").disabled = P.idx <= 0;
   $("#plNext").disabled = P.idx < 0 || P.idx >= P.queue.length - 1;
   $("#player").hidden = false;
@@ -978,7 +979,8 @@ function setMediaSession() {
   const s = P.series || {};
   navigator.mediaSession.metadata = new MediaMetadata({
     title: L.item(P.item), artist: L.speaker(s.speaker), album: s.title ? L.series(s) : "Sravanam",
-    artwork: s.cover_url ? [{ src: new URL(s.cover_url, location.href).href }] : [],
+    // The kanda's art on the OS media widget, matching the player.
+    artwork: artOf(P).cover_url ? [{ src: new URL(artOf(P).cover_url, location.href).href }] : [],
   });
 }
 if ("mediaSession" in navigator) {

@@ -179,6 +179,7 @@ class MiniPlayer extends StatelessWidget {
                         baseUrl: state.baseUrl,
                         size: 40,
                         radius: 9,
+                        uriOverride: item.bookCoverUri(state.baseUrl),
                       ),
                       const SizedBox(width: 11),
                       Expanded(

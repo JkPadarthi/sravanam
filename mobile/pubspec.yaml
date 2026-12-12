@@ -1,7 +1,7 @@
 name: sravanam
 description: "Sravanam — free, ad-free Telugu pravachanam listening."
 publish_to: 'none'
-version: 1.8.8+35
+version: 1.8.9+36
 
 environment:
   sdk: ^3.14.0

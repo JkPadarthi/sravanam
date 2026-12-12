@@ -126,4 +126,41 @@ void main() {
           'https://example.org/catalog/books/20/cover?v=2');
     });
   });
+
+  group('chapter art', () {
+    Item chapter({int? bookId}) => Item.fromJson({
+          'id': 290, 'series_id': 28, 'title': 'Ayodhya Kanda — 1',
+          'index_no': 8, 'duration_s': 60.0, 'size_bytes': 1,
+          if (bookId != null) 'book_id': bookId,
+        });
+
+    test('a chapter with a book wears the book art, not the epic', () {
+      final it = chapter(bookId: 20);
+      expect(it.artKey, 'b20');
+      expect(it.bookCoverUri('https://example.org').toString(),
+          'https://example.org/catalog/books/20/cover');
+    });
+
+    test('a bookless chapter falls back to its series', () {
+      final it = chapter();
+      expect(it.artKey, 's28');
+      expect(it.bookCoverUri('https://example.org'), isNull);
+    });
+
+    test('offline index keeps the book, and tolerates an old one without it', () {
+      final withBook = OfflineItem.fromJson({
+        'item_id': 290, 'series_id': 28, 'title': 't', 'series_title': 's',
+        'path': '/x', 'bytes': 1, 'at': '2026-12-12T00:00:00Z', 'book_id': 20,
+      });
+      expect(withBook.artKey, 'b20');
+      expect(withBook.toJson()['book_id'], 20);
+
+      final old = OfflineItem.fromJson({
+        'item_id': 290, 'series_id': 28, 'title': 't', 'series_title': 's',
+        'path': '/x', 'bytes': 1, 'at': '2026-12-12T00:00:00Z',
+      });
+      expect(old.artKey, 's28');
+      expect(old.bookCoverUri('https://example.org'), isNull);
+    });
+  });
 }
