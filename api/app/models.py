@@ -40,12 +40,36 @@ class Series(Base):
     cover_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     speaker: Mapped["Speaker | None"] = relationship(back_populates="series")
     items: Mapped[list["Item"]] = relationship(back_populates="series", order_by="Item.index_no")
+    books: Mapped[list["Book"]] = relationship(
+        back_populates="series", order_by="Book.sort_order"
+    )
+
+
+class Book(Base):
+    """A division inside a series: a kanda of the Ramayanam, a parva of the
+    Mahabharatam.
+
+    The media tree always had three levels (`Sampoorna_Ramayanam/Bala_Kanda/Bala_1.mp3`)
+    and ingest used to flatten the middle one into `series`, which is why a finished
+    Bala 7 ended the whole epic. Books keep the middle level.
+    """
+
+    __tablename__ = "books"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    series_id: Mapped[int] = mapped_column(ForeignKey("series.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    cover_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    series: Mapped["Series"] = relationship(back_populates="books")
+    items: Mapped[list["Item"]] = relationship(back_populates="book", order_by="Item.index_no")
 
 
 class Item(Base):
     __tablename__ = "items"
     id: Mapped[int] = mapped_column(primary_key=True)
     series_id: Mapped[int] = mapped_column(ForeignKey("series.id"), index=True)
+    # Nullable only for rows written before books existed; ingest always fills it.
+    book_id: Mapped[int | None] = mapped_column(ForeignKey("books.id"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(300))
     index_no: Mapped[int] = mapped_column(Integer, default=0)
     duration_s: Mapped[float] = mapped_column(Float, default=0.0)
@@ -53,6 +77,12 @@ class Item(Base):
     file_path: Mapped[str] = mapped_column(String(500), unique=True)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     series: Mapped["Series"] = relationship(back_populates="items")
+    book: Mapped["Book | None"] = relationship(back_populates="items")
+
+    @property
+    def book_title(self) -> str | None:
+        """Flat clients get the kanda name without a second request."""
+        return self.book.title if self.book else None
 
 
 class Progress(Base):

@@ -97,7 +97,7 @@ def continue_listening(
             out.append((row.updated_at, item, row.position_s, False))
             continue
 
-        nxt, next_row = _first_unfinished_after(db, user.id, item)
+        nxt, next_row = _next_to_hear(db, user.id, item)
         if nxt is None:
             continue  # the series is done; nothing left to offer
         out.append(
@@ -119,31 +119,55 @@ def continue_listening(
     ]
 
 
-def _first_unfinished_after(
+def _first_unheard(
+    db: Session, user_id: int, book_id: int | None, series_id: int, after_index: int = -1
+) -> tuple[models.Item | None, models.Progress | None]:
+    """First chapter of a book (or of a bookless series) that is not finished."""
+    q = db.query(models.Item).filter(models.Item.index_no > after_index)
+    q = (
+        q.filter(models.Item.book_id == book_id)
+        if book_id is not None
+        else q.filter(models.Item.series_id == series_id, models.Item.book_id.is_(None))
+    )
+    for it in q.order_by(models.Item.index_no).all():
+        row = db.get(models.Progress, (user_id, it.id))
+        if row is None or not row.finished:
+            return it, row
+    return None, None
+
+
+def _next_to_hear(
     db: Session, user_id: int, item: models.Item
 ) -> tuple[models.Item | None, models.Progress | None]:
-    """The next chapter of this series that has not been finished.
+    """The next thing to hear: the next chapter, then the next book.
 
-    Walks by `index_no` rather than assuming the very next episode, so a gap of
-    already-heard chapters does not send the listener back into one of them.
+    A kanda is not the epic. Finishing Bala 7 must offer **Ayodhya Kanda 1**, so the
+    walk continues into the next book of the same series in `sort_order`. It stops
+    there — finishing Yuddha ends the Ramayanam rather than rolling into another epic
+    (Jk's call; see docs/BOOKS.md).
     """
-    cursor = item
-    while True:
-        nxt = (
-            db.query(models.Item)
-            .filter(
-                models.Item.series_id == item.series_id,
-                models.Item.index_no > cursor.index_no,
-            )
-            .order_by(models.Item.index_no)
-            .first()
-        )
-        if nxt is None:
-            return None, None
-        row = db.get(models.Progress, (user_id, nxt.id))
-        if row is None or not row.finished:
-            return nxt, row
-        cursor = nxt
+    nxt, row = _first_unheard(
+        db, user_id, item.book_id, item.series_id, after_index=item.index_no
+    )
+    if nxt is not None:
+        return nxt, row
+    if item.book_id is None:
+        return None, None
+
+    book = db.get(models.Book, item.book_id)
+    if book is None:
+        return None, None
+    for later in (
+        db.query(models.Book)
+        .filter(models.Book.series_id == book.series_id,
+                models.Book.sort_order > book.sort_order)
+        .order_by(models.Book.sort_order)
+        .all()
+    ):
+        first, first_row = _first_unheard(db, user_id, later.id, later.series_id)
+        if first is not None:
+            return first, first_row
+    return None, None
 
 
 @router.put("/{item_id}")

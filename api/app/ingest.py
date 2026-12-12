@@ -41,6 +41,13 @@ for _map in (PARVA_ORDER, KANDA_ORDER):
     for _i, _name in enumerate(_map):
         ORDER_MAP[_name] = _i
 
+# Series that own the library list, in reading order. A flat collection does not
+# become a series of its own — it is one work, i.e. a book of `GRANTHA_SERIES`.
+# See docs/BOOKS.md for the model and the migration that established it.
+EPIC_ORDER = {"Sampoorna_Ramayanam": 0, "Mahabharatam_Chaganti": 1}
+GRANTHA_SERIES = "Granthas"
+GRANTHA_ORDER = 900  # last, so the epics own the start of the library
+
 
 class IngestError(RuntimeError):
     pass
@@ -82,20 +89,30 @@ def _ensure_speaker(db, name: str) -> models.Speaker:
     return sp
 
 
-def _series_dirs(root: Path):
-    """Yield (category, series_dir, mp3s) for every folder that holds episodes."""
+def _collections(root: Path):
+    """Yield (collection_dir, book_dir_or_None, mp3s) — the tree as it really is.
+
+    Two shapes exist on disk:
+
+        Sampoorna_Ramayanam/Bala_Kanda/Bala_1.mp3   collection → book
+        Bhagavad_Gita/Gita_1.mp3                    flat: the collection IS one work
+
+    A flat collection is a single grantha, and granthas are books of one series
+    (see `docs/BOOKS.md`) — so the middle level is never dropped again. Dropping it
+    is what made a kanda look like a whole series.
+    """
     for top in sorted(d for d in root.iterdir() if d.is_dir()):
         if top.name in SKIP_DIRS:
             continue
         flat = sorted(top.glob("*.mp3"))
-        if flat:  # MP3s directly in the collection folder: the collection is the series
-            yield top.name, top, flat
-        for series_dir in sorted(d for d in top.iterdir() if d.is_dir()):
-            if series_dir.name in SKIP_DIRS:
+        if flat:
+            yield top, None, flat
+        for book_dir in sorted(d for d in top.iterdir() if d.is_dir()):
+            if book_dir.name in SKIP_DIRS:
                 continue
-            mp3s = sorted(series_dir.glob("*.mp3"))
+            mp3s = sorted(book_dir.glob("*.mp3"))
             if mp3s:
-                yield top.name, series_dir, mp3s
+                yield top, book_dir, mp3s
 
 
 def ingest(dry_run: bool) -> dict:
@@ -104,36 +121,73 @@ def ingest(dry_run: bool) -> dict:
         raise IngestError(f"media_root {root} not found")
 
     stats = {"created": 0, "updated": 0, "watched": 0, "series_created": 0,
-             "covers_changed": 0, "missing": 0, "dry_run": dry_run}
+             "books_created": 0, "covers_changed": 0, "missing": 0, "dry_run": dry_run}
     seen: set[str] = set()
     db = SessionLocal()
     try:
         speaker = _ensure_speaker(db, SPEAKER)
 
-        for category, series_dir, mp3s in _series_dirs(root):
-            title = _human(series_dir.name)
-            sort_order = ORDER_MAP.get(title.split()[0], 999)
+        for collection, book_dir, mp3s in _collections(root):
+            if book_dir is None:
+                # A flat collection is one work: a book of the Granthas series.
+                series_title, category = GRANTHA_SERIES, GRANTHA_SERIES
+                series_sort = GRANTHA_ORDER
+                book_title, book_sort = _human(collection.name), 0
+                cover_dir = collection
+            else:
+                series_title, category = _human(collection.name), collection.name
+                series_sort = EPIC_ORDER.get(collection.name, 800)
+                book_title = _human(book_dir.name)
+                book_sort = ORDER_MAP.get(book_title.split()[0], 999)
+                cover_dir = book_dir
 
             series = (
                 db.query(models.Series)
-                .filter(models.Series.title == title, models.Series.category == category)
+                .filter(models.Series.title == series_title,
+                        models.Series.category == category)
                 .first()
             )
             if series is None:
-                series = models.Series(title=title, category=category,
-                                       speaker_id=speaker.id, sort_order=sort_order)
+                series = models.Series(title=series_title, category=category,
+                                       speaker_id=speaker.id, sort_order=series_sort)
                 db.add(series)
                 db.flush()
                 stats["series_created"] += 1
             else:
                 series.speaker_id = speaker.id
-                series.sort_order = sort_order
+                series.sort_order = series_sort
 
-            cover = find_cover(series_dir)
-            new_cover = str(cover.relative_to(root)) if cover else None
-            if new_cover != series.cover_path:
-                series.cover_path = new_cover
+            # A series' own cover is optional: the books carry the art. Fall back to
+            # the first book's, so an epic still has something to show in the list.
+            series_cover = find_cover(collection) if book_dir is not None else None
+            if series_cover is None and book_dir is not None:
+                series_cover = find_cover(book_dir)
+            new_series_cover = (
+                str(series_cover.relative_to(root)) if series_cover else None
+            )
+            if new_series_cover != series.cover_path:
+                series.cover_path = new_series_cover
                 stats["covers_changed"] += 1
+
+            book = (
+                db.query(models.Book)
+                .filter(models.Book.series_id == series.id,
+                        models.Book.title == book_title)
+                .first()
+            )
+            if book is None:
+                book = models.Book(series_id=series.id, title=book_title,
+                                   sort_order=book_sort)
+                db.add(book)
+                db.flush()
+                stats["books_created"] += 1
+            else:
+                book.sort_order = book_sort
+
+            cover = find_cover(cover_dir)
+            new_cover = str(cover.relative_to(root)) if cover else None
+            if new_cover != book.cover_path:
+                book.cover_path = new_cover
 
             for f in mp3s:
                 idx = _item_index(f.stem)
@@ -144,18 +198,20 @@ def ingest(dry_run: bool) -> dict:
                 except Exception:
                     duration = 0.0
                 size = f.stat().st_size
-                ep_title = f"{title} — {idx}" if idx else _human(f.stem)
+                ep_title = f"{book_title} — {idx}" if idx else _human(f.stem)
 
                 existing = db.query(models.Item).filter(models.Item.file_path == rel).first()
                 if existing:
                     existing.series_id = series.id
+                    existing.book_id = book.id
                     existing.title = ep_title
                     existing.index_no = idx
                     existing.duration_s = duration
                     existing.size_bytes = size
                     stats["updated"] += 1
                 else:
-                    db.add(models.Item(series_id=series.id, title=ep_title, index_no=idx,
+                    db.add(models.Item(series_id=series.id, book_id=book.id,
+                                       title=ep_title, index_no=idx,
                                        duration_s=duration, size_bytes=size, file_path=rel))
                     stats["created"] += 1
                 stats["watched"] += 1

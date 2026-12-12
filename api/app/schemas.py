@@ -32,6 +32,18 @@ class AuthResponse(BaseModel):
     user: UserOut
 
 
+class BookOut(BaseModel):
+    """A kanda / parva inside a series."""
+
+    id: int
+    series_id: int
+    title: str
+    sort_order: int
+    item_count: int = 0
+    duration_s: float = 0.0
+    cover_url: str | None = None
+
+
 class SeriesOut(BaseModel):
     id: int
     title: str
@@ -42,10 +54,19 @@ class SeriesOut(BaseModel):
     item_count: int
     duration_s: float = 0.0
     cover_url: str | None = None
+    book_count: int = 0
 
 
 class SeriesDetail(BaseModel):
     series: SeriesOut
+    # Books, in recitation order. `items` stays — flattened across every book — so
+    # clients that predate books keep rendering the whole epic.
+    books: list[BookOut] = []
+    items: list["ItemOut"]
+
+
+class BookDetail(BaseModel):
+    book: BookOut
     items: list["ItemOut"]
 
 
@@ -57,6 +78,8 @@ class ItemOut(BaseModel):
     index_no: int
     duration_s: float
     size_bytes: int
+    book_id: int | None = None
+    book_title: str | None = None
 
 
 class ProgressIn(BaseModel):

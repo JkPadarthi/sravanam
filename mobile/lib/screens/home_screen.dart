@@ -257,7 +257,7 @@ class _ResumeRail extends StatelessWidget {
                             const SizedBox(height: 5),
                             Text(
                               resume.upNext
-                                  ? s('upNext')
+                                  ? context.s('upNext')
                                   : '${clock(resume.positionS)} / ${clock(resume.item.durationS)}',
                               style: resume.upNext
                                   ? T.body(10.5, color: p.accentText, wght: 600)
