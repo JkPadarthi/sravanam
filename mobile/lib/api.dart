@@ -252,6 +252,17 @@ class Api {
         .toList();
   }
 
+  /// What to play next, decided by the server: the resume point of each series
+  /// in progress, or — when the chapter just finished — the next chapter, at
+  /// zero, flagged `up_next`. Not the same list as [resume], which is every row
+  /// including finished ones.
+  Future<List<Resume>> resumeContinue() async {
+    final j = await _send('GET', '/progress/continue');
+    return (j as List<dynamic>)
+        .map((e) => Resume.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<void> putProgress(
     int itemId,
     double positionS, {

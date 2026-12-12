@@ -67,6 +67,10 @@ class AppState extends ChangeNotifier {
 
   List<Series> series = const [];
   List<Resume> resume = const [];
+
+  /// Home's Continue rail, straight from `GET /progress/continue`: one row per
+  /// series — the resume point, or the next chapter when the last one finished.
+  List<Resume> continueRows = const [];
   List<MyRequest> requests = const [];
   final Map<int, SeriesDetail> _details = {};
 
@@ -227,6 +231,7 @@ class AppState extends ChangeNotifier {
     phase = Phase.signedOut;
     series = const [];
     resume = const [];
+    continueRows = const [];
     requests = const [];
     _details.clear();
     _positions.clear();
@@ -256,11 +261,13 @@ class AppState extends ChangeNotifier {
       final results = await Future.wait([
         api.series(),
         api.resume(),
+        api.resumeContinue(),
         api.myRequests(),
       ]);
       series = results[0] as List<Series>;
       resume = results[1] as List<Resume>;
-      requests = results[2] as List<MyRequest>;
+      continueRows = results[2] as List<Resume>;
+      requests = results[3] as List<MyRequest>;
       _positions.clear();
       for (final r in resume) {
         _positions[r.itemId] = r.positionS;

@@ -34,9 +34,10 @@ class HomeScreen extends StatelessWidget {
         ? state.user!.name.split(' ').first
         : '';
 
-    // Only started, unfinished chapters reach the rail. The gate and the list
-    // now come from the same rule, so a finished chapter cannot slip through.
-    final cont = continueItems(state.resume);
+    // The server decides what "continue" means: the resume point of each series
+    // in progress, or the chapter after the one just finished. Filter again
+    // only to guarantee a finished row can never be rendered.
+    final cont = continueItems(state.continueRows);
 
     return RefreshIndicator(
       color: p.accent,
@@ -255,8 +256,12 @@ class _ResumeRail extends StatelessWidget {
                             ProgressLine(value: resume.fraction, height: 2.5),
                             const SizedBox(height: 5),
                             Text(
-                              '${clock(resume.positionS)} / ${clock(resume.item.durationS)}',
-                              style: T.num(10.5, color: p.ink3, wght: 500),
+                              resume.upNext
+                                  ? s('upNext')
+                                  : '${clock(resume.positionS)} / ${clock(resume.item.durationS)}',
+                              style: resume.upNext
+                                  ? T.body(10.5, color: p.accentText, wght: 600)
+                                  : T.num(10.5, color: p.ink3, wght: 500),
                             ),
                           ],
                         ),

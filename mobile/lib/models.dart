@@ -145,6 +145,7 @@ class Resume {
     required this.item,
     required this.seriesTitle,
     this.finishedFlag = false,
+    this.upNext = false,
   });
 
   final int itemId;
@@ -155,6 +156,11 @@ class Resume {
 
   /// The server's verdict, authoritative when present.
   final bool finishedFlag;
+
+  /// Not a resume point: the chapter that FOLLOWS the one just finished, from
+  /// `/progress/continue`. Finishing Bala Kanda 5 puts Bala Kanda 6 here at 0:00
+  /// rather than dropping the series out of Continue listening.
+  final bool upNext;
 
   double get fraction {
     if (item.durationS <= 0) return 0;
@@ -174,6 +180,7 @@ class Resume {
     item: item,
     seriesTitle: seriesTitle,
     finishedFlag: finishedFlag ?? this.finishedFlag,
+    upNext: upNext,
   );
 
   factory Resume.fromJson(Map<String, dynamic> j) => Resume(
@@ -185,6 +192,7 @@ class Resume {
     item: Item.fromJson(j['item'] as Map<String, dynamic>),
     seriesTitle: (j['series_title'] as String?) ?? '',
     finishedFlag: j['finished'] == true,
+    upNext: j['up_next'] == true,
   );
 }
 

@@ -47,9 +47,21 @@ void main() {
       expect(continueItems(rows), isEmpty);
     });
 
-    test('drops anything inside the first five seconds', () {
-      final rows = [_resume(position: 3)];
-      expect(continueItems(rows), isEmpty);
+    test('keeps an "up next" chapter the server parked at zero', () {
+      // Finishing Bala 5 puts Bala 6 here at 0:00 — it must NOT be filtered out
+      // just because nothing has been played yet.
+      final rows = [
+        Resume(
+          itemId: 6,
+          positionS: 0,
+          updatedAt: DateTime(2026, 12, 11),
+          item: _item(id: 6, duration: 7993),
+          seriesTitle: 'Bala Kanda',
+          upNext: true,
+        ),
+      ];
+      expect(continueItems(rows).map((r) => r.itemId), [6]);
+      expect(continueItems(rows).single.upNext, isTrue);
     });
 
     test('keeps the survivors in the order the API returned them', () {

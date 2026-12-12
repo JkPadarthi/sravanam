@@ -101,7 +101,7 @@ const STR = {
     emptyLib: "The library is empty", emptyLibSub: "Nothing has been added yet.",
     all: "All", inProgress: "In progress", searchLib: "Search series or speaker", seriesCount: "{n} series",
     finishedOf: "{a} of {b} finished", noMatch: "No matches", noMatchSub: "Try another word — or <a href=\"#/requests\">request it</a>.",
-    by: "By {s}", length: "Length", episodesLbl: "Episodes", finished: "Finished", play: "Play",
+    by: "By {s}", length: "Length", episodesLbl: "Episodes", finished: "Finished", play: "Play", upNextChip: "Up next",
     playEp: "Play episode {n}", resumeEp: "Resume episode {n}", episodesHead: "Episodes", heard: "Finished",
     back: "Library", loading: "Loading…", notFound: "Series not found", backLib: "Back to the library",
     reqLede: "Can't find a discourse? Ask for it and we'll try to add it.", reqFormH: "Request a discourse",
@@ -128,7 +128,7 @@ const STR = {
     emptyLib: "గ్రంథాలయం ఖాళీగా ఉంది", emptyLibSub: "ఇంకా ఏమీ చేర్చలేదు.",
     all: "అన్నీ", inProgress: "వింటున్నవి", searchLib: "ప్రవచనం లేదా ప్రవచనకర్త పేరు", seriesCount: "{n} ప్రవచనాలు",
     finishedOf: "{b}లో {a} పూర్తయ్యాయి", noMatch: "ఏమీ దొరకలేదు", noMatchSub: "వేరే పదంతో వెతకండి — లేదా <a href=\"#/requests\">అభ్యర్థించండి</a>.",
-    by: "{s}", length: "నిడివి", episodesLbl: "భాగాలు", finished: "పూర్తయినవి", play: "వినండి",
+    by: "{s}", length: "నిడివి", episodesLbl: "భాగాలు", finished: "పూర్తయినవి", play: "వినండి", upNextChip: "తదుపరి",
     playEp: "{n}వ భాగం వినండి", resumeEp: "{n}వ భాగం కొనసాగించండి", episodesHead: "భాగాలు", heard: "పూర్తయింది",
     back: "గ్రంథాలయం", loading: "లోడ్ అవుతోంది…", notFound: "ప్రవచనం దొరకలేదు", backLib: "గ్రంథాలయానికి వెళ్ళండి",
     reqLede: "మీకు కావలసిన ప్రవచనం లేదా? అడగండి — చేర్చడానికి ప్రయత్నిస్తాం.", reqFormH: "ప్రవచనాన్ని అభ్యర్థించండి",
@@ -204,6 +204,7 @@ const state = {
   details: new Map(),        // series id -> {series, items}
   items: new Map(),          // item id -> ItemOut
   progress: new Map(),       // item id -> {position_s, updated_at, item, series_title}
+  cont: null,                // GET /progress/continue — what to play NEXT, server-decided
 };
 
 function errText(data, fallback = "Something went wrong") {
@@ -246,6 +247,11 @@ async function loadProgress() {
   if (!ok) return;
   state.progress = new Map(data.map((p) => [p.item_id, p]));
   for (const p of data) state.items.set(p.item.id, p.item);
+  // Separately: the server decides what to play NEXT, so finishing Bala 5
+  // offers Bala 6 instead of dropping the series out of "Continue listening".
+  const next = await api("/progress/continue");
+  state.cont = next.ok ? next.data : null;
+  for (const p of state.cont || []) state.items.set(p.item.id, p.item);
 }
 async function getSeries(id, fresh = false) {
   if (!fresh && state.details.has(id)) return state.details.get(id);
@@ -264,9 +270,14 @@ async function getItem(id) {
 }
 
 const isFinished = (p) => p.item && p.item.duration_s && p.position_s >= p.item.duration_s - 30;
-const resumeList = () => [...state.progress.values()]
-  .filter((p) => p.position_s > 5 && !isFinished(p))
-  .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+// Home's Continue rail: the server's verdict when we have it, and the old
+// local rule only as a fallback for an offline/failed fetch.
+const resumeList = () =>
+  state.cont !== null
+    ? state.cont
+    : [...state.progress.values()]
+        .filter((p) => p.position_s > 5 && !isFinished(p))
+        .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
 
 /* ============================================================ auth */
 let registerMode = false;
@@ -314,6 +325,7 @@ function signOut() {
   P.item = null;
   state.token = ""; state.me = null;
   state.progress.clear();
+  state.cont = null;
   store.del("token"); store.del("last");
   collapsePlayer();
   showAuth();
@@ -407,11 +419,11 @@ function viewHome(_r, seq) {
     html += `<section class="section continue art" style="${artVars(s)}">
       <a href="#/series/${s.id}">${cover(s)}</a>
       <div>
-        <div class="eyebrow">${t("continue")}</div>
+        <div class="eyebrow">${top.up_next ? t("upNextChip") : t("continue")}</div>
         <h2>${esc(L.item(top.item))}</h2>
         <div class="by">${esc(L.series(s))}${s.speaker ? ` · <b>${esc(t("by", { s: L.speaker(s.speaker) }))}</b>` : ""}</div>
         <div class="continue-progress">${bar(pct)}<span>${t("left", { d: fmtDur(top.item.duration_s - top.position_s) })}</span></div>
-        <button type="button" class="btn btn-primary" data-play="${top.item.id}">${icon("play")} ${t("resume")}</button>
+        <button type="button" class="btn btn-primary" data-play="${top.item.id}">${icon("play")} ${top.up_next ? t("play") : t("resume")}</button>
       </div>
     </section>`;
   } else {
