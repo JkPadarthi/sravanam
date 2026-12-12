@@ -11,9 +11,13 @@ import '../theme.dart';
 import '../widgets.dart';
 
 class SeriesScreen extends StatefulWidget {
-  const SeriesScreen({super.key, required this.seriesId});
+  const SeriesScreen({super.key, required this.seriesId, this.bookId});
 
   final int seriesId;
+
+  /// Open on one kanda/parva (Home's book tiles pass this). Null shows the whole
+  /// epic, grouped by book.
+  final int? bookId;
 
   @override
   State<SeriesScreen> createState() => _SeriesScreenState();
@@ -24,9 +28,13 @@ class _SeriesScreenState extends State<SeriesScreen> {
   String? _error;
   bool _loading = true;
 
+  /// null = the whole epic; otherwise only that book is listed.
+  int? _bookFilter;
+
   @override
   void initState() {
     super.initState();
+    _bookFilter = widget.bookId;
     _load();
   }
 
@@ -68,6 +76,25 @@ class _SeriesScreenState extends State<SeriesScreen> {
     final s = context.s;
     final detail = _detail;
 
+    // One heading per book, then its chapters. Filtering to a single book keeps
+    // its heading so the listener still knows which kanda they are in.
+    final entries = <Object>[];
+    if (detail != null) {
+      final books = detail.books.where((b) => _bookFilter == null || b.id == _bookFilter);
+      if (detail.books.isEmpty) {
+        for (var i = 0; i < detail.items.length; i++) {
+          entries.add(_ChapterRef(i));
+        }
+      } else {
+        for (final b in books) {
+          entries.add(_BookHeading(b));
+          for (var i = 0; i < detail.items.length; i++) {
+            if (detail.items[i].bookId == b.id) entries.add(_ChapterRef(i));
+          }
+        }
+      }
+    }
+
     return Scaffold(
       backgroundColor: p.bg,
       appBar: AppBar(
@@ -98,7 +125,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
               child: ListView.builder(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.only(bottom: 28),
-                itemCount: detail.items.length + 1,
+                itemCount: entries.length + 1,
                 itemBuilder: (context, index) {
                   if (index == 0) {
                     final startIndex = _resumeIndex(state, detail);
@@ -124,15 +151,29 @@ class _SeriesScreenState extends State<SeriesScreen> {
                           series: detail.series,
                           items: detail.items,
                         ),
+                        if (detail.books.length > 1)
+                          _BookFilter(
+                            books: detail.books,
+                            selected: _bookFilter,
+                            onSelect: (id) => setState(() => _bookFilter = id),
+                          ),
                       ],
                     );
                   }
-                  final item = detail.items[index - 1];
+                  final entry = entries[index - 1];
+                  if (entry is _BookHeading) {
+                    return _BookHeaderRow(
+                      book: entry.book,
+                      series: detail.series,
+                      baseUrl: state.baseUrl,
+                    );
+                  }
+                  final i = (entry as _ChapterRef).index;
                   return _EpisodeRow(
-                    item: item,
+                    item: detail.items[i],
                     series: detail.series,
                     items: detail.items,
-                    index: index - 1,
+                    index: i,
                   );
                 },
               ),
@@ -524,5 +565,130 @@ class _DownloadButton extends StatelessWidget {
       ),
     );
     if (ok == true) await state.downloads.remove(item.id);
+  }
+}
+
+/// A row in the grouped chapter list: either a book's heading or a chapter.
+class _BookHeading {
+  const _BookHeading(this.book);
+  final Book book;
+}
+
+class _ChapterRef {
+  const _ChapterRef(this.index);
+  final int index;
+}
+
+/// The kanda/parva heading: its own art, name, and how much listening it holds.
+class _BookHeaderRow extends StatelessWidget {
+  const _BookHeaderRow({
+    required this.book,
+    required this.series,
+    required this.baseUrl,
+  });
+
+  final Book book;
+  final Series series;
+  final String baseUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    final s = context.s;
+    final uri = book.coverUri(baseUrl);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 22, 20, 8),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: uri == null
+                  ? Container(color: p.surface2)
+                  : Image.network(
+                      uri.toString(),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(color: p.surface2),
+                    ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  seriesTitle(book.title, s.lang),
+                  style: T.display(16, color: p.ink, wght: 640),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${book.itemCount} ${s('episodes')} · ${humanDuration(book.durationS, s)}',
+                  style: T.body(12, color: p.ink3),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Chips to jump between books, or see the whole epic.
+class _BookFilter extends StatelessWidget {
+  const _BookFilter({
+    required this.books,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final List<Book> books;
+  final int? selected;
+  final ValueChanged<int?> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    final s = context.s;
+    Widget chip(String label, int? id) {
+      final on = selected == id;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Material(
+          color: on ? p.accentSoft : p.surface2,
+          borderRadius: BorderRadius.circular(999),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => onSelect(id),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Text(
+                label,
+                style: T.body(
+                  12.5,
+                  color: on ? p.accentText : p.ink2,
+                  wght: 600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 46,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 6),
+        children: [
+          chip(s('all'), null),
+          for (final b in books) chip(seriesTitle(b.title, s.lang), b.id),
+        ],
+      ),
+    );
   }
 }

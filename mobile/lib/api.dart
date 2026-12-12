@@ -238,6 +238,15 @@ class Api {
     return SeriesDetail.fromJson(j as Map<String, dynamic>);
   }
 
+  /// Every book (kanda/parva) in series order — Home shows "each series, its
+  /// books", which would otherwise be one request per series.
+  Future<List<Book>> books() async {
+    final j = await _send('GET', '/catalog/books');
+    return (j as List<dynamic>)
+        .map((e) => Book.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   Future<Item> item(int id) async {
     final j = await _send('GET', '/catalog/items/$id');
     return Item.fromJson(j as Map<String, dynamic>);

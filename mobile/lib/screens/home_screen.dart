@@ -113,8 +113,6 @@ class HomeScreen extends StatelessWidget {
             SliverToBoxAdapter(child: _ResumeRail(items: cont)),
           ],
 
-          SliverToBoxAdapter(child: SectionTitle(s('allSeries'))),
-
           if (state.series.isEmpty && !state.loadingLibrary)
             SliverToBoxAdapter(
               child: EmptyState(
@@ -127,29 +125,24 @@ class HomeScreen extends StatelessWidget {
               ),
             )
           else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-              sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 190,
-                  mainAxisSpacing: 18,
-                  crossAxisSpacing: 14,
-                  childAspectRatio: 0.68,
+            // Home is a shelf of epics: one section per series, its books as
+            // tiles. A kanda is not a series, so it must not read like one.
+            ...ordered.expand((series) {
+              final books = state.books
+                  .where((b) => b.seriesId == series.id)
+                  .toList()
+                ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+              return <Widget>[
+                SliverToBoxAdapter(
+                  child: SectionTitle(seriesTitle(series.title, state.lang)),
                 ),
-                delegate: SliverChildBuilderDelegate((context, index) {
-                  final series = ordered[index];
-                  return SeriesCard(
-                    series: series,
-                    baseUrl: state.baseUrl,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => SeriesScreen(seriesId: series.id),
-                      ),
-                    ),
-                  );
-                }, childCount: ordered.length),
-              ),
-            ),
+                SliverToBoxAdapter(
+                  child: books.isEmpty
+                      ? _SeriesOnlyCard(series: series)
+                      : _BookRail(series: series, books: books),
+                ),
+              ];
+            }),
         ],
       ),
     );
@@ -280,6 +273,119 @@ class _ResumeRail extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// The books of one series, side by side — a kanda tile opens that kanda.
+class _BookRail extends StatelessWidget {
+  const _BookRail({required this.series, required this.books});
+
+  final Series series;
+  final List<Book> books;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 206,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
+        itemCount: books.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (context, i) => _BookCard(series: series, book: books[i]),
+      ),
+    );
+  }
+}
+
+class _BookCard extends StatelessWidget {
+  const _BookCard({required this.series, required this.book});
+
+  final Series series;
+  final Book book;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final p = Pal.of(context);
+    final s = context.s;
+    final uri = book.coverUri(state.baseUrl);
+
+    return SizedBox(
+      width: 124,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => SeriesScreen(seriesId: series.id, bookId: book.id),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: 1,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: uri == null
+                    ? Container(
+                        color: p.surface2,
+                        alignment: Alignment.center,
+                        child: Text(
+                          Config.brandMark,
+                          style: T.display(26, color: p.ink3),
+                        ),
+                      )
+                    : Image.network(
+                        uri.toString(),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(color: p.surface2),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              seriesTitle(book.title, s.lang),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: T.body(13, color: p.ink, wght: 600),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              '${book.itemCount} ${s('episodes')} · ${humanDuration(book.durationS, s)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: T.body(11, color: p.ink3),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A series with no books yet (or from an older payload): keep it one tap away.
+class _SeriesOnlyCard extends StatelessWidget {
+  const _SeriesOnlyCard({required this.series});
+
+  final Series series;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: SizedBox(
+        height: 206,
+        child: SeriesCard(
+          series: series,
+          baseUrl: state.baseUrl,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => SeriesScreen(seriesId: series.id)),
+          ),
+        ),
       ),
     );
   }

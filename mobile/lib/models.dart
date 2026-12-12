@@ -95,14 +95,24 @@ class Item {
     required this.indexNo,
     required this.durationS,
     required this.sizeBytes,
+    this.bookId,
+    this.bookTitle,
   });
 
   final int id;
   final int seriesId;
   final String title;
+
+  /// Position in the WHOLE series (Bala 1–7, Ayodhya 8–14 …), which is what the
+  /// server numbers and what the listener sees. Not the number inside the book.
   final int indexNo;
   final double durationS;
   final int sizeBytes;
+
+  /// The kanda/parva this chapter belongs to. Null only on payloads from before
+  /// books existed.
+  final int? bookId;
+  final String? bookTitle;
 
   factory Item.fromJson(Map<String, dynamic> j) => Item(
     id: _ii(j['id']),
@@ -111,17 +121,67 @@ class Item {
     indexNo: _ii(j['index_no']),
     durationS: _dd(j['duration_s']),
     sizeBytes: _ii(j['size_bytes']),
+    bookId: j['book_id'] == null ? null : _ii(j['book_id']),
+    bookTitle: j['book_title'] as String?,
+  );
+}
+
+/// A kanda of the Ramayanam, a parva of the Mahabharatam — the level between a
+/// series and its chapters, which the catalogue used to flatten into series.
+class Book {
+  const Book({
+    required this.id,
+    required this.seriesId,
+    required this.title,
+    required this.sortOrder,
+    required this.itemCount,
+    required this.durationS,
+    required this.coverUrl,
+  });
+
+  final int id;
+  final int seriesId;
+  final String title;
+  final int sortOrder;
+  final int itemCount;
+  final double durationS;
+  final String? coverUrl;
+
+  Uri? coverUri(String baseUrl) {
+    final raw = coverUrl;
+    if (raw == null || raw.isEmpty) return null;
+    final u = Uri.tryParse(raw);
+    if (u == null) return null;
+    if (u.hasScheme) return u;
+    return Uri.parse('$baseUrl${raw.startsWith('/') ? '' : '/'}$raw');
+  }
+
+  factory Book.fromJson(Map<String, dynamic> j) => Book(
+    id: _ii(j['id']),
+    seriesId: _ii(j['series_id']),
+    title: (j['title'] as String?) ?? '',
+    sortOrder: _ii(j['sort_order']),
+    itemCount: _ii(j['item_count']),
+    durationS: _dd(j['duration_s']),
+    coverUrl: j['cover_url'] as String?,
   );
 }
 
 class SeriesDetail {
-  const SeriesDetail({required this.series, required this.items});
+  const SeriesDetail({required this.series, required this.items, this.books = const []});
 
   final Series series;
   final List<Item> items;
 
+  /// The kanda/parva divisions, in recitation order. Empty on payloads from
+  /// before books existed — every screen must tolerate that.
+  final List<Book> books;
+
   factory SeriesDetail.fromJson(Map<String, dynamic> j) => SeriesDetail(
     series: Series.fromJson(j['series'] as Map<String, dynamic>),
+    books: ((j['books'] as List<dynamic>?) ?? const [])
+        .map((e) => Book.fromJson(e as Map<String, dynamic>))
+        .toList(),
     // Chapter order is the app's contract with the listener: always sort by
     // index_no, whatever order the server (or a cache) happened to hand back.
     items:
