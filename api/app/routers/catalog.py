@@ -142,6 +142,36 @@ def series_detail(series_id: int, db: Session = Depends(get_db)):
     )
 
 
+@router.get("/books", response_model=list[schemas.BookOut])
+def list_books(db: Session = Depends(get_db)):
+    """Every book, in series order — one request for a home page that shows
+    "each series, its books" instead of one carousel per category."""
+    rows = (
+        db.query(models.Book)
+        .join(models.Series, models.Series.id == models.Book.series_id)
+        .order_by(models.Series.sort_order, models.Book.sort_order, models.Book.title)
+        .all()
+    )
+    stats = {
+        bid: (n, d)
+        for bid, n, d in db.query(
+            models.Item.book_id, func.count(), func.sum(models.Item.duration_s)
+        ).group_by(models.Item.book_id)
+    }
+    return [
+        schemas.BookOut(
+            id=b.id,
+            series_id=b.series_id,
+            title=b.title,
+            sort_order=b.sort_order,
+            item_count=stats.get(b.id, (0, 0.0))[0],
+            duration_s=stats.get(b.id, (0, 0.0))[1],
+            cover_url=_book_cover_url(b),
+        )
+        for b in rows
+    ]
+
+
 @router.get("/books/{book_id}", response_model=schemas.BookDetail)
 def book_detail(book_id: int, db: Session = Depends(get_db)):
     """One kanda/parva and its chapters — for clients that show books directly."""

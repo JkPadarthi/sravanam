@@ -233,6 +233,14 @@ textarea { resize: vertical; min-height: 104px; }
 .chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); border-color: rgba(244, 179, 61, .4); }
 .count-line { color: var(--ink-3); font-size: 14px; margin: 12px 0 6px; }
 
+/* A series page is a shelf of books: kanda strip, then one section per book. */
+.book-strip { margin: 18px 0 10px; }
+.book-strip .chip { text-decoration: none; display: inline-flex; align-items: center; }
+.book-section { scroll-margin-top: 90px; }
+.book-head { display: flex; align-items: center; gap: 14px; }
+.book-head h2 { font-size: 19px; }
+.book-head .muted { display: block; margin-top: 2px; }
+
 .rows { display: flex; flex-direction: column; gap: 8px; }
 .row {
   display: grid; grid-template-columns: 84px 1fr auto; gap: 18px; align-items: center; width: 100%;

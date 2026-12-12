@@ -204,6 +204,8 @@ const state = {
   details: new Map(),        // series id -> {series, items}
   items: new Map(),          // item id -> ItemOut
   progress: new Map(),       // item id -> {position_s, updated_at, item, series_title}
+  books: [],                 // every book (kanda/parva) in series order
+  booksBySeries: new Map(),  // series id -> [books]
   cont: null,                // GET /progress/continue — what to play NEXT, server-decided
 };
 
@@ -242,6 +244,17 @@ async function loadCatalog() {
   state.catalog = data;
   state.seriesById = new Map(data.map((s) => [s.id, s]));
 }
+async function loadBooks() {
+  const { ok, data } = await api("/catalog/books");
+  if (!ok) return;
+  state.books = data;
+  state.booksBySeries = new Map();
+  for (const b of data) {
+    if (!state.booksBySeries.has(b.series_id)) state.booksBySeries.set(b.series_id, []);
+    state.booksBySeries.get(b.series_id).push(b);
+  }
+}
+
 async function loadProgress() {
   const { ok, data } = await api("/progress");
   if (!ok) return;
@@ -343,7 +356,7 @@ async function enterApp() {
   $("#meAvatar").title = `${data.name || ""} <${data.email}>`;
   $("#adminLink").hidden = $("#adminTab").hidden = !data.is_admin;
   $("#view").innerHTML = `<div class="empty">Loading…</div>`;
-  await Promise.all([loadCatalog(), loadProgress()]);
+  await Promise.all([loadCatalog(), loadProgress(), loadBooks()]);
   route();
   restoreLast();
 }
@@ -399,6 +412,15 @@ function tile(s) {
     <span><span class="tile-title">${esc(L.series(s))}</span>
     <span class="tile-meta">${epCount(s.item_count)} · ${fmtDur(s.duration_s)}</span></span></a>`;
 }
+function bookTile(b, series) {
+  // Books carry the artwork; the series only supplies speaker/category so the
+  // generated fallback looks like the rest of the library.
+  const art = cover({ ...b, category: series.category, speaker: series.speaker });
+  return `<a class="tile" href="#/series/${series.id}?book=${b.id}">${art}
+    <span><span class="tile-title">${esc(L.series(b))}</span>
+    <span class="tile-meta">${epCount(b.item_count)} · ${fmtDur(b.duration_s)}</span></span></a>`;
+}
+
 function resumeTile(p) {
   const s = seriesOf(p);
   return `<button type="button" class="tile" data-play="${p.item.id}">${cover(s)}
@@ -435,16 +457,15 @@ function viewHome(_r, seq) {
     html += `<section class="section"><div class="section-head"><h2>${t("recent")}</h2></div>
       <div class="carousel">${resume.slice(1, 13).map(resumeTile).join("")}</div></section>`;
   }
-  const singles = [];
-  for (const [cat, list] of groups) {
-    if (list.length === 1) { singles.push(list[0]); continue; }  // gathered below
-    html += `<section class="section"><div class="section-head"><h2>${esc(L.cat(cat))}</h2>
-      <a href="#/library?cat=${encodeURIComponent(cat)}">${t("seeAll")}</a></div>
-      <div class="carousel">${list.map(tile).join("")}</div></section>`;
-  }
-  if (singles.length) {
-    html += `<section class="section"><div class="section-head"><h2>${t("more")}</h2></div>
-      <div class="carousel">${singles.map(tile).join("")}</div></section>`;
+  // Each series, then its books — a kanda is not a shelf of its own.
+  for (const s of state.catalog) {
+    const books = state.booksBySeries.get(s.id) || [];
+    html += `<section class="section"><div class="section-head">
+      <h2>${esc(L.series(s))}</h2>
+      <a href="#/series/${s.id}">${t("seeAll")}</a></div>
+      <div class="carousel">${
+        books.length ? books.map((b) => bookTile(b, s)).join("") : tile(s)
+      }</div></section>`;
   }
   if (!state.catalog.length) html += `<div class="empty"><b>${t("emptyLib")}</b>${t("emptyLibSub")}</div>`;
   if (!stale(seq)) setView(html);
@@ -525,6 +546,57 @@ async function viewSeries(r, seq) {
   // the secondary line shows the *other* language
   const alt = LANG === "te" ? s.title : teFull(s.title);
 
+  // Chapters grouped under their book (kanda/parva), with the book's own art.
+  // index_no is the chapter's place in the whole epic, so it keeps counting
+  // across books instead of restarting at 1.
+  const chapterRow = (it, ix) => {
+    const n = it.index_no || ix + 1;
+    const p = state.progress.get(it.id);
+    const done = p && isFinished(p);
+    const sub = done
+      ? `<span class="ep-sub">${icon("check")}<span>${t("heard")}</span></span>`
+      : p ? `<span class="ep-sub">${bar(pctOf(p.position_s, it.duration_s))}<span>${t("left", { d: fmtDur(it.duration_s - p.position_s) })}</span></span>` : "";
+    // The tick is a real toggle: set the flag on, and pressing it again clears
+    // the row so the chapter reads as unheard. It sits BESIDE the play button,
+    // never inside it — a button inside a button swallows the click.
+    const tick = `<button type="button" class="ep-tick${done ? " on" : ""}"
+      data-tick="${it.id}" aria-pressed="${done ? "true" : "false"}"
+      title="${done ? t("unmarkListened") : t("markListened")}"
+      aria-label="${done ? t("unmarkListened") : t("markListened")}">${icon("check")}</button>`;
+    return `<div class="ep-row">
+      <button type="button" class="ep${done ? " done" : ""}" data-play="${it.id}" data-ep="${it.id}">
+      <span class="ep-num" data-num="${n}">${n}</span>
+      <span class="ep-main"><span class="ep-title">${esc(L.item(it))}</span>${sub}</span>
+      <span class="ep-dur">${fmtDur(it.duration_s)}</span></button>${tick}
+    </div>`;
+  };
+
+  const bookList = d.books || [];
+  let chaptersHtml = "";
+  if (bookList.length > 1) {
+    const strip = bookList
+      .map((b) => `<a class="chip" href="#book-${b.id}">${esc(L.series(b))}</a>`)
+      .join("");
+    chaptersHtml += `<div class="chips book-strip" role="group" aria-label="${t("episodesHead")}">${strip}</div>`;
+    for (const b of bookList) {
+      const chapters = items.filter((it) => it.book_id === b.id);
+      if (!chapters.length) continue;
+      chaptersHtml += `<section class="section book-section" id="book-${b.id}">
+        <div class="section-head book-head">
+          ${cover({ ...b, category: s.category, speaker: s.speaker }, "cover-thumb")}
+          <div><h2>${esc(L.series(b))}</h2>
+            <span class="muted">${epCount(chapters.length)} · ${fmtDur(b.duration_s)}</span></div>
+        </div>
+        <div class="episodes">${chapters.map(chapterRow).join("")}</div>
+      </section>`;
+    }
+  } else {
+    chaptersHtml = `<section class="section">
+      <div class="section-head"><h2>${t("episodesHead")}</h2><span class="muted">${epCount(items.length)}</span></div>
+      <div class="episodes">${items.map(chapterRow).join("")}</div>
+    </section>`;
+  }
+
   setView(`<a class="back" href="#/library">${icon("left")} ${t("back")}</a>
     <section class="title-hero art" style="${artVars(s)}">
       ${cover(s)}
@@ -546,35 +618,22 @@ async function viewSeries(r, seq) {
     </section>
     <section class="section">
       <div class="section-head"><h2>${t("episodesHead")}</h2><span class="muted">${epCount(items.length)}</span></div>
-      <div class="episodes">${items.map((it, ix) => {
-        const n = it.index_no || ix + 1;
-        const p = state.progress.get(it.id);
-        const done = p && isFinished(p);
-        const sub = done
-          ? `<span class="ep-sub">${icon("check")}<span>${t("heard")}</span></span>`
-          : p ? `<span class="ep-sub">${bar(pctOf(p.position_s, it.duration_s))}<span>${t("left", { d: fmtDur(it.duration_s - p.position_s) })}</span></span>` : "";
-        // The tick is a real toggle: set the flag on, and pressing it again
-        // clears the row so the chapter reads as unheard. It sits BESIDE the
-        // play button, never inside it — a button inside a button is invalid
-        // HTML and swallows the click.
-        const tick = `<button type="button" class="ep-tick${done ? " on" : ""}"
-          data-tick="${it.id}" aria-pressed="${done ? "true" : "false"}"
-          title="${done ? t("unmarkListened") : t("markListened")}"
-          aria-label="${done ? t("unmarkListened") : t("markListened")}">${icon("check")}</button>`;
-        return `<div class="ep-row">
-          <button type="button" class="ep${done ? " done" : ""}" data-play="${it.id}" data-ep="${it.id}">
-          <span class="ep-num" data-num="${n}">${n}</span>
-          <span class="ep-main"><span class="ep-title">${esc(L.item(it))}</span>${sub}</span>
-          <span class="ep-dur">${fmtDur(it.duration_s)}</span></button>${tick}
-        </div>`;
-      }).join("")}</div>
-    </section>`, L.series(s));
+    </section>
+    ${chaptersHtml}`, L.series(s));
 
   $$(".ep-tick[data-tick]").forEach((btn) =>
     btn.addEventListener("click", (e) => {
       e.stopPropagation(); // the row underneath would otherwise start playing
       toggleListened(s.id, Number(btn.dataset.tick), btn);
     }));
+
+  // A book tile on Home lands here with ?book= — take the listener straight to
+  // that kanda instead of the top of a 42-chapter page.
+  const wanted = r.params.get("book");
+  if (wanted) {
+    const el = document.getElementById(`book-${wanted}`);
+    if (el) requestAnimationFrame(() => el.scrollIntoView({ block: "start", behavior: "smooth" }));
+  }
 }
 
 /// Mark a chapter listened, or un-mark it by pressing the same tick again.
