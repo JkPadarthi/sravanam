@@ -216,7 +216,15 @@ class _ResumeRail extends StatelessWidget {
                   child: Row(
                     children: [
                       if (series != null)
-                        Cover(series: series, baseUrl: state.baseUrl, size: 62, radius: 12)
+                        Cover(
+                          series: series,
+                          baseUrl: state.baseUrl,
+                          size: 62,
+                          radius: 12,
+                          // The listener is in one kanda — show that kanda's art.
+                          uriOverride:
+                              state.bookOf(resume.item)?.coverUri(state.baseUrl),
+                        )
                       else
                         Container(
                           width: 62,

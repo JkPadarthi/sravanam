@@ -1,5 +1,7 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sravanam/models.dart';
+import 'package:sravanam/widgets.dart';
 
 /// The catalogue gained a middle level: series → book → chapter. These pin the
 /// wire shape, including the older payloads that have no books at all.
@@ -95,6 +97,33 @@ void main() {
       });
       expect(old.bookId, isNull);
       expect(old.bookTitle, isNull);
+    });
+  });
+
+  group('Cover', () {
+    testWidgets('wears the art it is handed, not the series cover',
+        (tester) async {
+      const series = Series(
+        id: 28,
+        title: 'Sampoorna Ramayanam',
+        speaker: 'Chaganti Koteswara Rao',
+        category: 'Sampoorna_Ramayanam',
+        description: null,
+        itemCount: 42,
+        durationS: 100.0,
+        coverUrl: '/catalog/series/28/cover?v=1',
+      );
+      await tester.pumpWidget(MaterialApp(
+        home: Cover(
+          series: series,
+          baseUrl: 'https://example.org',
+          size: 62,
+          uriOverride: Uri.parse('https://example.org/catalog/books/20/cover?v=2'),
+        ),
+      ));
+      final img = tester.widget<Image>(find.byType(Image));
+      expect((img.image as NetworkImage).url,
+          'https://example.org/catalog/books/20/cover?v=2');
     });
   });
 }

@@ -210,6 +210,7 @@ const state = {
   progress: new Map(),       // item id -> {position_s, updated_at, item, series_title}
   books: [],                 // every book (kanda/parva) in series order
   booksBySeries: new Map(),  // series id -> [books]
+  booksById: new Map(),      // book id -> book
   cont: null,                // GET /progress/continue — what to play NEXT, server-decided
 };
 
@@ -253,6 +254,7 @@ async function loadBooks() {
   if (!ok) return;
   state.books = data;
   state.booksBySeries = new Map();
+  state.booksById = new Map(data.map((b) => [b.id, b]));
   for (const b of data) {
     if (!state.booksBySeries.has(b.series_id)) state.booksBySeries.set(b.series_id, []);
     state.booksBySeries.get(b.series_id).push(b);
@@ -399,6 +401,19 @@ function groupByCategory(list) {
   return g;
 }
 const seriesOf = (p) => state.seriesById.get(p.item.series_id) || { title: p.series_title, category: "", speaker: "" };
+
+/// The art for a chapter: its own book (kanda/parva) first, the epic only as a
+/// last resort. Continue listening must not wear the epic's cover — the listener
+/// is in one kanda, and that is the shelf they recognise.
+const bookOf = (p) => (p.item.book_id != null ? state.booksById.get(p.item.book_id) : null);
+const artOf = (p) => {
+  const b = bookOf(p);
+  const s = seriesOf(p);
+  if (b && b.cover_url) {
+    return { cover_url: b.cover_url, title: b.title, category: s.category, speaker: s.speaker };
+  }
+  return s;
+};
 const pctOf = (pos, dur) => (dur ? Math.min(100, (pos / dur) * 100) : 0);
 const bar = (pct) => `<span class="bar"><i style="width:${pct.toFixed(1)}%"></i></span>`;
 const epCount = (n) => t(n === 1 ? "episode" : "episodes", { n });
@@ -426,8 +441,7 @@ function bookTile(b, series) {
 }
 
 function resumeTile(p) {
-  const s = seriesOf(p);
-  return `<button type="button" class="tile" data-play="${p.item.id}">${cover(s)}
+  return `<button type="button" class="tile" data-play="${p.item.id}">${cover(artOf(p))}
     <span><span class="tile-title">${esc(L.item(p.item))}</span>
     <span class="tile-meta">${t("left", { d: fmtDur(p.item.duration_s - p.position_s) })}</span></span>
     ${bar(pctOf(p.position_s, p.item.duration_s))}</button>`;
@@ -441,9 +455,11 @@ function viewHome(_r, seq) {
 
   if (top) {
     const s = seriesOf(top);
+    const b = bookOf(top);
     const pct = pctOf(top.position_s, top.item.duration_s);
+    const to = b ? `#/series/${s.id}?book=${b.id}` : `#/series/${s.id}`;
     html += `<section class="section continue art" style="${artVars(s)}">
-      <a href="#/series/${s.id}">${cover(s)}</a>
+      <a href="${to}">${cover(artOf(top))}</a>
       <div>
         <div class="eyebrow">${top.up_next ? t("upNextChip") : t("continue")}</div>
         <h2>${esc(L.item(top.item))}</h2>

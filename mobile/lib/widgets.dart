@@ -13,6 +13,7 @@ class Cover extends StatelessWidget {
     required this.baseUrl,
     this.size,
     this.radius = 16,
+    this.uriOverride,
   });
 
   final Series series;
@@ -20,10 +21,14 @@ class Cover extends StatelessWidget {
   final double? size;
   final double radius;
 
+  /// Show this art instead of the series' own. Used where a screen is about one
+  /// kanda/parva (Continue listening) and must carry that book's cover.
+  final Uri? uriOverride;
+
   @override
   Widget build(BuildContext context) {
     final p = Pal.of(context);
-    final uri = series.coverUri(baseUrl);
+    final uri = uriOverride ?? series.coverUri(baseUrl);
     final radiusValue = BorderRadius.circular(radius);
 
     final placeholder = Container(

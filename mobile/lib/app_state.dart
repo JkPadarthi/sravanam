@@ -74,6 +74,16 @@ class AppState extends ChangeNotifier {
 
   /// Every book in the catalogue, in series order.
   List<Book> books = const [];
+
+  /// The kanda/parva an item belongs to, or null for a bookless series.
+  Book? bookOf(Item item) {
+    final id = item.bookId;
+    if (id == null) return null;
+    for (final b in books) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
   List<MyRequest> requests = const [];
   final Map<int, SeriesDetail> _details = {};
 
