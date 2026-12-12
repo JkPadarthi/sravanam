@@ -131,7 +131,7 @@ void main() {
     Item chapter({int? bookId}) => Item.fromJson({
           'id': 290, 'series_id': 28, 'title': 'Ayodhya Kanda — 1',
           'index_no': 8, 'duration_s': 60.0, 'size_bytes': 1,
-          if (bookId != null) 'book_id': bookId,
+          'book_id': ?bookId,
         });
 
     test('a chapter with a book wears the book art, not the epic', () {

@@ -243,8 +243,8 @@ class DownloadStore extends ChangeNotifier {
       await partial.writeAsBytes(response.bodyBytes, flush: true);
       await partial.rename(target.path);
       partial = null;
-      // The last chapter may have been removed while this was in flight.
-      if (!_items.values.any((i) => i.seriesId == seriesId)) {
+      // The last chapter carrying this art may have been removed mid-flight.
+      if (!_items.values.any((i) => i.artKey == artKey)) {
         await target.delete();
         return;
       }
