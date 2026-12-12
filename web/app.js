@@ -579,7 +579,7 @@ async function viewSeries(r, seq) {
   let chaptersHtml = "";
   if (bookList.length > 1) {
     const strip = bookList
-      .map((b) => `<a class="chip" href="#book-${b.id}">${esc(L.series(b))}</a>`)
+      .map((b) => `<button type="button" class="chip" data-book-jump="${b.id}">${esc(L.series(b))}</button>`)
       .join("");
     chaptersHtml += `<div class="chips book-strip" role="group" aria-label="${t("episodesHead")}">${strip}</div>`;
     for (const b of bookList) {
@@ -1105,6 +1105,21 @@ document.addEventListener("click", (e) => {
   const id = Number(el.dataset.play);
   if (P.item && P.item.id === id) togglePlay();
   else loadItem(id);
+});
+
+// In-page jumps between kandas. Deliberately NOT href="#book-N": the router owns
+// location.hash, and an unknown hash sends the visitor back to Home.
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-book-jump]");
+  if (!el) return;
+  const target = document.getElementById(`book-${el.dataset.bookJump}`);
+  if (!target) return;
+  target.scrollIntoView({ block: "start", behavior: "smooth" });
+  // Keep the address bar on the series, with the book, so a refresh lands here.
+  const here = location.hash.split("?")[0];
+  history.replaceState(null, "", `${here}?book=${el.dataset.bookJump}`);
+  $$("[data-book-jump]").forEach((b) =>
+    b.setAttribute("aria-pressed", b === el ? "true" : "false"));
 });
 
 document.addEventListener("keydown", (e) => {

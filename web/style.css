@@ -237,8 +237,11 @@ textarea { resize: vertical; min-height: 104px; }
 .book-strip { margin: 18px 0 10px; }
 .book-strip .chip { text-decoration: none; display: inline-flex; align-items: center; }
 .book-section { scroll-margin-top: 90px; }
-.book-head { display: flex; align-items: center; gap: 14px; }
+/* .book-head is also .section-head (space-between), which shoved the kanda name to
+   the far right; it belongs beside the cover. */
+.book-head { display: flex; align-items: center; justify-content: flex-start; gap: 14px; }
 .book-head h2 { font-size: 19px; }
+.book-head .cover-thumb { width: 56px; height: 56px; border-radius: 12px; }
 .book-head .muted { display: block; margin-top: 2px; }
 
 .rows { display: flex; flex-direction: column; gap: 8px; }
