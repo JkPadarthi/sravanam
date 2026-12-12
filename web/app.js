@@ -19,8 +19,12 @@ const icon = (name, cls = "i") => `<svg class="${cls}" aria-hidden="true"><use h
 function fmtDur(s) {
   s = Math.round(s || 0);
   if (!s) return "";
-  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
-  return h ? `${h}${t("h")} ${m}${t("m")}` : `${Math.max(1, m)}${t("m")}`;
+  // Round ONCE, to whole minutes, then carry: rounding the remainder separately
+  // printed "1h 60m" for 59m59s, which is what the Continue hero showed.
+  const totalMin = Math.round(s / 60);
+  const h = Math.floor(totalMin / 60), m = totalMin % 60;
+  if (!h) return `${Math.max(1, m)}${t("m")}`;
+  return m ? `${h}${t("h")} ${m}${t("m")}` : `${h}${t("h")}`;
 }
 function fmtClock(s) {
   s = Math.max(0, Math.floor(s || 0));
