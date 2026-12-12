@@ -77,6 +77,9 @@ class ProgressOut(BaseModel):
     updated_at: datetime
     item: ItemOut
     series_title: str
+    # True when this row is not a resume point but the chapter *after* the one
+    # just finished — "Bala Kanda 6 · Up next", playing from the start.
+    up_next: bool = False
 
 
 class RequestIn(BaseModel):
