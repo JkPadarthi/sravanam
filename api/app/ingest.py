@@ -217,6 +217,20 @@ def ingest(dry_run: bool) -> dict:
                     stats["created"] += 1
                 stats["watched"] += 1
 
+        # index_no is the chapter's position in the WHOLE series, not in its book:
+        # the clients both sort by it, and per-book numbering (1–7 inside every
+        # kanda) would interleave Bala/Ayodhya/Aranya on any client that sorts.
+        for (series_id,) in db.query(models.Series.id).all():
+            ordered = (
+                db.query(models.Item)
+                .outerjoin(models.Book, models.Book.id == models.Item.book_id)
+                .filter(models.Item.series_id == series_id)
+                .order_by(models.Book.sort_order, models.Item.index_no, models.Item.id)
+                .all()
+            )
+            for position, chapter in enumerate(ordered, start=1):
+                chapter.index_no = position
+
         stats["missing"] = sum(
             1 for (fp,) in db.query(models.Item.file_path) if fp not in seen
         )
