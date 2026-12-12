@@ -157,11 +157,12 @@ def ingest(dry_run: bool) -> dict:
                 series.speaker_id = speaker.id
                 series.sort_order = series_sort
 
-            # A series' own cover is optional: the books carry the art. Fall back to
-            # the first book's, so an epic still has something to show in the list.
+            # The series' own cover is deliberate, not borrowed during a scan: only an
+            # artwork placed at the collection root counts. Falling back to "whichever
+            # book we happen to be iterating" would rewrite the epic's cover on every
+            # pass (24 changes per scan) and make it depend on folder order. The API
+            # falls back to the FIRST book for display; that is deterministic.
             series_cover = find_cover(collection) if book_dir is not None else None
-            if series_cover is None and book_dir is not None:
-                series_cover = find_cover(book_dir)
             new_series_cover = (
                 str(series_cover.relative_to(root)) if series_cover else None
             )
