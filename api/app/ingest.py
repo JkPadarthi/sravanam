@@ -72,6 +72,10 @@ def _item_index(stem: str) -> int:
 
 
 def find_cover(series_dir: Path) -> Path | None:
+    # A series may have no folder of its own (the Granthas live in one folder per
+    # book), so a missing directory is "no art", not a crash.
+    if not series_dir.is_dir():
+        return None
     files = {f.name.lower(): f for f in series_dir.iterdir() if f.is_file()}
     for stem in COVER_NAMES:
         for ext in COVER_EXTS:
@@ -162,7 +166,13 @@ def ingest(dry_run: bool) -> dict:
             # book we happen to be iterating" would rewrite the epic's cover on every
             # pass (24 changes per scan) and make it depend on folder order. The API
             # falls back to the FIRST book for display; that is deterministic.
-            series_cover = find_cover(collection) if book_dir is not None else None
+            # A flat collection IS a book of the Granthas series, so its folder holds
+            # that book's art — the series needs its own home: media_root/Granthas/.
+            series_cover = (
+                find_cover(collection)
+                if book_dir is not None
+                else find_cover(root / GRANTHA_SERIES)
+            )
             new_series_cover = (
                 str(series_cover.relative_to(root)) if series_cover else None
             )
