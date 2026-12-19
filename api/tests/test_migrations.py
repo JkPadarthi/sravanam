@@ -7,6 +7,7 @@ from conftest import alembic_cfg
 
 RL = "9c4e1b7a2d58"
 IDENTITY = "b5e7c2d4a913"
+USER_LANG = "c6f3a1d8e2b7"
 NEW_TABLES = {"sessions", "email_codes", "reset_tokens", "app_settings", "audit_log"}
 NEW_USER_COLS = {"email_verified_at", "approved_at", "token_version", "totp_secret", "totp_enabled_at"}
 
@@ -19,13 +20,13 @@ def _user_cols():
     return {c["name"] for c in inspect(engine).get_columns("users")}
 
 
-def test_single_head_is_identity():
-    assert ScriptDirectory.from_config(alembic_cfg()).get_heads() == [IDENTITY]
+def test_single_head_is_user_lang():
+    assert ScriptDirectory.from_config(alembic_cfg()).get_heads() == [USER_LANG]
 
 
 def test_rate_limits_down_and_up():
     cfg = alembic_cfg()
-    command.downgrade(cfg, "-2")
+    command.downgrade(cfg, ScriptDirectory.from_config(cfg).get_revision(RL).down_revision)
     assert "rate_limits" not in _tables() and "users" in _tables()
     command.upgrade(cfg, RL)
     assert "rate_limits" in _tables()
@@ -78,3 +79,30 @@ def test_audit_log_is_append_only_in_the_database():
         with pytest.raises(Exception, match="append-only"):
             with engine.begin() as c:
                 c.execute(text(stmt))
+
+
+def test_user_lang_down_and_up_keeps_rows_null():
+    """Existing accounts get NULL (bilingual mail): nothing is guessed. The CHECK
+    refuses anything but te/en, and the downgrade drops the column cleanly."""
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    cfg = alembic_cfg()
+    command.downgrade(cfg, IDENTITY)
+    assert "lang" not in _user_cols()
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO users (name, email, password_hash, is_admin, created_at) "
+                       "VALUES ('Amma', 'amma@example.org', 'h', false, now())"))
+    command.upgrade(cfg, "head")
+    assert "lang" in _user_cols()
+    with engine.begin() as c:
+        assert c.execute(text("SELECT lang FROM users")).scalar_one() is None
+        c.execute(text("UPDATE users SET lang = 'te'"))
+        c.execute(text("UPDATE users SET lang = 'en'"))
+        c.execute(text("UPDATE users SET lang = NULL"))
+    with pytest.raises(IntegrityError, match="ck_users_lang"):
+        with engine.begin() as c:
+            c.execute(text("UPDATE users SET lang = 'hi'"))
+    command.downgrade(cfg, IDENTITY)
+    assert "lang" not in _user_cols()
+    command.upgrade(cfg, "head")

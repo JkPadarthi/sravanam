@@ -4,6 +4,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 RequestStatus = Literal["open", "accepted", "added", "declined"]
+# The app's language; mails go out in it. Anything else is a 422.
+AppLang = Literal["te", "en"]
 
 
 class UserOut(BaseModel):
@@ -21,6 +23,7 @@ class AccountOut(UserOut):
     email_verified: bool
     approved: bool
     admin_2fa: bool
+    lang: AppLang | None = None  # null = never reported: mails are bilingual
 
 
 # Opt-in marker for clients that understand refresh tokens. Anything else (or
@@ -45,6 +48,7 @@ class RegisterIn(BaseModel):
     client: str | None = _client()
     device_name: str | None = _device()
     turnstile: str | None = _turnstile()
+    lang: AppLang | None = None
 
 
 class LoginIn(BaseModel):
@@ -53,6 +57,8 @@ class LoginIn(BaseModel):
     password: str = Field(max_length=256)
     client: str | None = _client()
     device_name: str | None = _device()
+    # Optional everywhere: old clients never send it. Sent = stored (self-heals).
+    lang: AppLang | None = None
 
 
 class AuthResponse(BaseModel):
@@ -65,6 +71,11 @@ class AuthResponse(BaseModel):
 
 class UpgradeIn(BaseModel):
     device_name: str | None = _device()
+    lang: AppLang | None = None
+
+
+class LangIn(BaseModel):
+    lang: AppLang
 
 
 class RefreshIn(BaseModel):

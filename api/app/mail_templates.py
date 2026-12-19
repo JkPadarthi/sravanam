@@ -1,7 +1,9 @@
 """Transactional mails. Each builder returns (subject, text, html).
 
 Design rules (DESIGN §18.5, "looks like it came from a company"):
-- Telugu first, English second, same content in both.
+- One language per mail, the one the user's app is set to (`users.lang`): "te" is
+  Telugu only, "en" English only. Unknown (None: old app versions, web sign-ups)
+  keeps the bilingual mail — Telugu first, English second, same content in both.
 - Brand: deep green header (#0E1715), saffron accent (#E8A228), cream card (#FFFDF8)
   - the same palette as the site, so the mail and the app feel like one product.
 - Table layout + inline styles only: Gmail, Outlook and phone clients strip <style>
@@ -13,6 +15,10 @@ Design rules (DESIGN §18.5, "looks like it came from a company"):
 """
 
 from html import escape
+from typing import Literal
+
+Lang = Literal["te", "en"] | None
+LANGS = ("te", "en")
 
 SITE = "https://sravanam.98487840.xyz"
 LOGO = f"{SITE}/icon-192.png"
@@ -32,7 +38,14 @@ _FONT = ("'Noto Sans Telugu','Noto Sans',-apple-system,BlinkMacSystemFont,"
 _SIGN_TE = "శ్రవణం బృందం"
 _SIGN_EN = "The Sravanam team"
 _AUTO_EN = "This is an automated message about your Sravanam account. Please don't reply to it."
+_TAGLINE_EN = "Telugu pravachanams, free and ad-free"
+_TAGLINE_TE = "తెలుగు ప్రవచనాలు, ఉచితంగా, ప్రకటనలు లేకుండా"
 _AUTO_TE = "ఇది మీ శ్రవణం ఖాతా గురించి స్వయంచాలకంగా పంపిన సందేశం. దయచేసి దీనికి జవాబు ఇవ్వకండి."
+
+
+def norm_lang(lang: str | None) -> Lang:
+    """Anything but a known language code is "unknown" (the bilingual mail)."""
+    return lang if lang in LANGS else None
 
 
 # ----------------------------------------------------------------- building blocks
@@ -85,13 +98,45 @@ def _lang_divider() -> str:
             f'color:{_MUTED}">English</td></tr></table>')
 
 
-def _doc(preheader: str, title_te: str, te_html: str, en_html: str) -> str:
-    """The shared shell: preheader, branded header, card, footer."""
+
+
+def _pick(lang: Lang, te: str, en: str) -> str:
+    """One string for the chosen language; both joined with ' · ' when unknown."""
+    if lang == "te":
+        return te
+    if lang == "en":
+        return en
+    return f"{te} · {en}"
+
+
+def _doc(lang: Lang, preheader: str, title: str, te_html: str, en_html: str) -> str:
+    """The shared shell: preheader, branded header, card, footer.
+
+    `lang` None is the bilingual mail (Telugu, an "English" divider, English);
+    "te" / "en" render one language end to end, header and footer included."""
+    if lang == "te":
+        html_lang, body = "te", te_html
+        mark, sub = "శ్రవణం", "Sravanam"
+        sign, auto = escape(_SIGN_TE), escape(_AUTO_TE)
+        link, tagline = "శ్రవణం · Sravanam", escape(_TAGLINE_TE)
+    elif lang == "en":
+        # No Telugu letters anywhere in the English mail: the wordmark is Latin too.
+        html_lang, body = "en", en_html
+        mark, sub = "Sravanam", "Telugu pravachanams"
+        sign, auto = escape(_SIGN_EN), escape(_AUTO_EN)
+        link, tagline = "Sravanam", escape(_TAGLINE_EN)
+    else:
+        html_lang = "te"
+        body = f"{te_html}\n      {_lang_divider()}\n      {en_html}"
+        mark, sub = "శ్రవణం", "Sravanam"
+        sign = f"{escape(_SIGN_TE)} · {escape(_SIGN_EN)}"
+        auto = f"{escape(_AUTO_TE)}<br>{escape(_AUTO_EN)}"
+        link, tagline = "శ్రవణం · Sravanam", escape(_TAGLINE_EN)
     return f"""<!doctype html>
-<html lang="te"><head><meta charset="utf-8">
+<html lang="{html_lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light">
-<title>{escape(title_te)}</title></head>
+<title>{escape(title)}</title></head>
 <body style="margin:0;padding:0;background:{_CREAM}">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:{_CREAM}">{escape(preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{_CREAM}">
@@ -103,41 +148,52 @@ def _doc(preheader: str, title_te: str, te_html: str, en_html: str) -> str:
         <td style="vertical-align:middle;padding-right:12px">
           <img src="{LOGO}" width="40" height="40" alt="" style="display:block;border:0;border-radius:10px"></td>
         <td style="vertical-align:middle;font-family:{_FONT};color:#F4EFE4">
-          <div style="font-size:20px;font-weight:700;line-height:1.2">శ్రవణం</div>
-          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:{_SAFFRON}">Sravanam</div></td>
+          <div style="font-size:20px;font-weight:700;line-height:1.2">{mark}</div>
+          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:{_SAFFRON}">{sub}</div></td>
       </tr></table>
     </td></tr>
     <tr><td style="height:4px;background:{_SAFFRON};font-size:0;line-height:0">&nbsp;</td></tr>
     <tr><td style="padding:30px 28px 10px 28px">
-      {te_html}
-      {_lang_divider()}
-      {en_html}
+      {body}
     </td></tr>
     <tr><td style="padding:6px 28px 26px 28px">
       <p style="margin:0;font-family:{_FONT};font-size:15px;line-height:1.6;color:{_INK}">
-        {escape(_SIGN_TE)} · {escape(_SIGN_EN)}</p>
+        {sign}</p>
     </td></tr>
   </table>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
     <tr><td style="padding:18px 28px 0 28px;font-family:{_FONT};font-size:12px;line-height:1.6;color:{_MUTED};text-align:center">
-      {escape(_AUTO_TE)}<br>{escape(_AUTO_EN)}<br><br>
-      <a href="{SITE}" style="color:{_SAFFRON_TEXT};text-decoration:none;font-weight:700">శ్రవణం · Sravanam</a>
-      &nbsp;·&nbsp; Telugu pravachanams, free and ad-free
+      {auto}<br><br>
+      <a href="{SITE}" style="color:{_SAFFRON_TEXT};text-decoration:none;font-weight:700">{link}</a>
+      &nbsp;·&nbsp; {tagline}
     </td></tr>
   </table>
 </td></tr></table>
 </body></html>"""
 
 
-def _text(te: list[str], en: list[str]) -> str:
-    """Plain-text part: same content, same order, no markup."""
+def _text(lang: Lang, te: list[str], en: list[str]) -> str:
+    """Plain-text part: same content and language rule as the HTML, no markup."""
+    if lang == "te":
+        return "\n".join([*te, "", f"— {_SIGN_TE}", "", _AUTO_TE, SITE])
+    if lang == "en":
+        return "\n".join([*en, "", f"— {_SIGN_EN}", "", _AUTO_EN, SITE])
     return "\n".join([*te, "", f"— {_SIGN_TE}", "", "----- English -----", "", *en, "",
                       f"— {_SIGN_EN}", "", _AUTO_EN, SITE])
 
 
+def _mail(lang: Lang, subject: tuple[str, str], preheader: tuple[str, str], title_te: str,
+          title_en: str, te_html: str, en_html: str, te_text: list[str], en_text: list[str]
+          ) -> tuple[str, str, str]:
+    lang = norm_lang(lang)
+    title = title_en if lang == "en" else title_te  # bilingual keeps the Telugu title
+    html = _doc(lang, _pick(lang, *preheader), title, te_html, en_html)
+    return _pick(lang, *subject), _text(lang, te_text, en_text), html
+
+
 # ----------------------------------------------------------------- the four mails
 
-def verify_code(name: str, code: str, minutes: int) -> tuple[str, str, str]:
+def verify_code(name: str, code: str, minutes: int, lang: Lang = None) -> tuple[str, str, str]:
     te_html = (_para(f"నమస్కారం {name} గారు,", bold=True)
                + _para("మీ ఇమెయిల్‌ను ధృవీకరించడానికి ఈ కోడ్‌ను శ్రవణం యాప్‌లో నమోదు చేయండి:")
                + _code_box(code)
@@ -150,18 +206,22 @@ def verify_code(name: str, code: str, minutes: int) -> tuple[str, str, str]:
                + _para(f"The code expires in {minutes} minutes.", size=14, color=_MUTED)
                + _note("Never share this code with anyone — the Sravanam team will never ask for it. "
                        "If you didn't request it, you can safely ignore this email."))
-    text = _text(
+    return _mail(
+        lang,
+        ("మీ శ్రవణం ధృవీకరణ కోడ్", "Your Sravanam verification code"),
+        ("మీ ధృవీకరణ కోడ్", "Your verification code"),
+        "శ్రవణం ధృవీకరణ కోడ్", "Sravanam verification code",
+        te_html, en_html,
         [f"నమస్కారం {name} గారు,", "మీ ఇమెయిల్‌ను ధృవీకరించడానికి ఈ కోడ్‌ను శ్రవణం యాప్‌లో నమోదు చేయండి:",
          "", f"    {code}", "", f"ఈ కోడ్ {minutes} నిమిషాలు మాత్రమే పనిచేస్తుంది.",
          "ఈ కోడ్‌ను ఎవరికీ చెప్పకండి. మీరు అడగకపోతే, ఈ మెయిల్‌ను పట్టించుకోనవసరం లేదు."],
         [f"Hello {name},", "Enter this code in the Sravanam app to verify your email address:",
          "", f"    {code}", "", f"The code expires in {minutes} minutes.",
          "Never share this code with anyone. If you didn't request it, you can safely ignore this email."])
-    html = _doc("మీ ధృవీకరణ కోడ్ · Your verification code", "శ్రవణం ధృవీకరణ కోడ్", te_html, en_html)
-    return "మీ శ్రవణం ధృవీకరణ కోడ్ · Your Sravanam verification code", text, html
 
 
-def reset_link(name: str, url: str, minutes: int) -> tuple[str, str, str]:
+def reset_link(name: str, url: str, minutes: int, lang: Lang = None) -> tuple[str, str, str]:
+    lang = norm_lang(lang)
     te_html = (_para(f"నమస్కారం {name} గారు,", bold=True)
                + _para("మీ శ్రవణం ఖాతాకు పాస్‌వర్డ్ మార్చమని అభ్యర్థన వచ్చింది. "
                        "కొత్త పాస్‌వర్డ్ ఎంచుకోవడానికి కింది బటన్ నొక్కండి:")
@@ -170,6 +230,9 @@ def reset_link(name: str, url: str, minutes: int) -> tuple[str, str, str]:
                        "పాస్‌వర్డ్ మార్చగానే, మిగతా అన్ని ఫోన్‌ల నుండి సైన్ అవుట్ అవుతుంది.",
                        size=14, color=_MUTED)
                + _note("మీరు అడగకపోతే, ఏమీ చేయనవసరం లేదు — మీ పాస్‌వర్డ్ మారదు."))
+    if lang == "te":
+        # The bilingual mail carries this once, in the English half.
+        te_html += _fallback_link("బటన్ పని చేయకపోతే, ఈ లింక్‌ను మీ బ్రౌజర్‌లో తెరవండి:", url)
     en_html = (_para(f"Hello {name},", bold=True)
                + _para("We received a request to reset the password for your Sravanam account. "
                        "Tap the button below to choose a new one:")
@@ -178,18 +241,21 @@ def reset_link(name: str, url: str, minutes: int) -> tuple[str, str, str]:
                        "your password, every other phone is signed out.", size=14, color=_MUTED)
                + _note("If you didn't ask for this, no action is needed — your password stays the same.")
                + _fallback_link("Button not working? Copy this link into your browser:", url))
-    text = _text(
+    return _mail(
+        lang,
+        ("మీ శ్రవణం పాస్‌వర్డ్ మార్చుకోండి", "Reset your Sravanam password"),
+        ("పాస్‌వర్డ్ మార్చుకోండి", "Reset your password"),
+        "శ్రవణం పాస్‌వర్డ్ మార్పు", "Sravanam password reset",
+        te_html, en_html,
         [f"నమస్కారం {name} గారు,", "కొత్త పాస్‌వర్డ్ ఎంచుకోవడానికి ఈ లింక్ తెరవండి:", "", url, "",
          f"ఈ లింక్ {minutes} నిమిషాలు, ఒక్కసారి మాత్రమే పనిచేస్తుంది.",
          "మీరు అడగకపోతే, ఏమీ చేయనవసరం లేదు — మీ పాస్‌వర్డ్ మారదు."],
         [f"Hello {name},", "Open this link to choose a new password:", "", url, "",
          f"This link works once and expires in {minutes} minutes.",
          "If you didn't ask for this, no action is needed — your password stays the same."])
-    html = _doc("పాస్‌వర్డ్ మార్చుకోండి · Reset your password", "శ్రవణం పాస్‌వర్డ్ మార్పు", te_html, en_html)
-    return "మీ శ్రవణం పాస్‌వర్డ్ మార్చుకోండి · Reset your Sravanam password", text, html
 
 
-def new_device(name: str, device: str) -> tuple[str, str, str]:
+def new_device(name: str, device: str, lang: Lang = None) -> tuple[str, str, str]:
     te_html = (_para(f"నమస్కారం {name} గారు,", bold=True)
                + _para("మీ శ్రవణం ఖాతాలో ఒక కొత్త ఫోన్ నుండి సైన్-ఇన్ జరిగింది:")
                + _para(device, size=18, bold=True)
@@ -202,16 +268,19 @@ def new_device(name: str, device: str) -> tuple[str, str, str]:
                + _para("If this was you, there's nothing else to do.", size=14, color=_MUTED)
                + _note("If this wasn't you: open Settings → Account in the app, change your password, "
                        "then tap 'Sign out on all phones'."))
-    text = _text(
+    return _mail(
+        lang,
+        ("శ్రవణం: కొత్త ఫోన్‌లో సైన్-ఇన్", "New sign-in to your Sravanam account"),
+        ("కొత్త ఫోన్‌లో సైన్-ఇన్", "New sign-in to your account"),
+        "కొత్త సైన్-ఇన్", "New sign-in",
+        te_html, en_html,
         [f"నమస్కారం {name} గారు,", "మీ శ్రవణం ఖాతాలో ఒక కొత్త ఫోన్ నుండి సైన్-ఇన్ జరిగింది:", device,
          "ఇది మీరు కాకపోతే: సెట్టింగ్‌లు → ఖాతా → పాస్‌వర్డ్ మార్చి, 'అన్ని ఫోన్‌ల నుండి సైన్ అవుట్' నొక్కండి."],
         [f"Hello {name},", "Your Sravanam account was just signed in on a new device:", device,
          "If this wasn't you: Settings → Account → change your password, then 'Sign out on all phones'."])
-    html = _doc("కొత్త ఫోన్‌లో సైన్-ఇన్ · New sign-in to your account", "కొత్త సైన్-ఇన్", te_html, en_html)
-    return "శ్రవణం: కొత్త ఫోన్‌లో సైన్-ఇన్ · New sign-in to your Sravanam account", text, html
 
 
-def email_changed(name: str, new_email_redacted: str) -> tuple[str, str, str]:
+def email_changed(name: str, new_email_redacted: str, lang: Lang = None) -> tuple[str, str, str]:
     te_html = (_para(f"నమస్కారం {name} గారు,", bold=True)
                + _para("మీ శ్రవణం ఖాతా ఇమెయిల్ చిరునామా మార్చబడింది. కొత్త చిరునామా:")
                + _para(new_email_redacted, size=18, bold=True)
@@ -224,10 +293,13 @@ def email_changed(name: str, new_email_redacted: str) -> tuple[str, str, str]:
                + _para("Account messages will go to the new address from now on.", size=14, color=_MUTED)
                + _note("If you didn't make this change, secure your account right away: open the Sravanam "
                        "app and tap 'Forgot password?' on the sign-in screen."))
-    text = _text(
+    return _mail(
+        lang,
+        ("మీ శ్రవణం ఇమెయిల్ మార్చబడింది", "Your Sravanam email was changed"),
+        ("ఖాతా ఇమెయిల్ మార్పు", "Your account email was changed"),
+        "ఇమెయిల్ మార్పు", "Email changed",
+        te_html, en_html,
         [f"నమస్కారం {name} గారు,", "మీ శ్రవణం ఖాతా ఇమెయిల్ చిరునామా మార్చబడింది. కొత్త చిరునామా:",
          new_email_redacted, "ఈ మార్పు మీరు చేయకపోతే, యాప్‌లో 'పాస్‌వర్డ్ మర్చిపోయారా?' నొక్కండి."],
         [f"Hello {name},", "The email address on your Sravanam account was changed. The new address is:",
          new_email_redacted, "If you didn't make this change, tap 'Forgot password?' in the app right away."])
-    html = _doc("ఖాతా ఇమెయిల్ మార్పు · Your account email was changed", "ఇమెయిల్ మార్పు", te_html, en_html)
-    return "మీ శ్రవణం ఇమెయిల్ మార్చబడింది · Your Sravanam email was changed", text, html

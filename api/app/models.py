@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -11,6 +11,7 @@ def utcnow():
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("lang IN ('te', 'en')", name="ck_users_lang"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120), default="")
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
@@ -31,6 +32,9 @@ class User(Base):
     # Admin TOTP: `totp_secret` is sealed (see security.seal); enabled once confirmed.
     totp_secret: Mapped[str | None] = mapped_column(String(200), nullable=True)
     totp_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The app's language ("te" / "en"), reported by the app; mails go out in it.
+    # Null = never reported (old app, web sign-up): mails stay bilingual.
+    lang: Mapped[str | None] = mapped_column(String(2), nullable=True)
 
 
 class Speaker(Base):

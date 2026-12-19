@@ -87,7 +87,8 @@ def _turnstile(request: Request, body_token: str | None) -> None:
 
 
 def _send_code(bg: BackgroundTasks, user: models.User, email: str, code: str) -> None:
-    bg.add_task(mailer.send_safe, email, mt.verify_code(user.name, code, settings.verify_code_ttl_minutes))
+    bg.add_task(mailer.send_safe, email,
+                mt.verify_code(user.name, code, settings.verify_code_ttl_minutes, user.lang))
 
 
 def _user_by_email(db: Session, email: str) -> models.User | None:
@@ -116,6 +117,7 @@ def register(body: schemas.RegisterIn, request: Request, bg: BackgroundTasks,
         email=body.email.lower(),
         password_hash=hash_password(body.password),
         approved_at=now(),
+        lang=body.lang,
     )
     db.add(user)
     try:
@@ -168,6 +170,9 @@ def login(body: schemas.LoginIn, request: Request, bg: BackgroundTasks, db: Sess
     # Only after the password: telling the account holder is not enumeration.
     if user.approved_at is None:
         raise ApiError(403, "pending_approval", "Your account is waiting for approval. Please ask Bunny.")
+    if body.lang and body.lang != user.lang:
+        user.lang = body.lang  # every sign-in re-reports it, so a missed PATCH heals here
+        db.commit()
     out = schemas.UserOut.model_validate(user)
     if not is_app2(request, body.client):
         return schemas.AuthResponse(access_token=create_access_token(user.id, version=user.token_version), user=out)
@@ -175,7 +180,7 @@ def login(body: schemas.LoginIn, request: Request, bg: BackgroundTasks, db: Sess
     db.commit()
     if new_device:
         device = (body.device_name or "").strip() or "Unknown device"
-        bg.add_task(mailer.send_safe, user.email, mt.new_device(user.name, device))
+        bg.add_task(mailer.send_safe, user.email, mt.new_device(user.name, device, user.lang))
     return schemas.AuthResponse(access_token=pair["access_token"], refresh_token=pair["refresh_token"],
                                 expires_in=pair["expires_in"], user=out)
 
@@ -246,6 +251,8 @@ def upgrade(body: schemas.UpgradeIn, request: Request,
     for (target,) in db.query(a.target).filter(a.action == _UPGRADE, a.actor_id == user.id,
                                                a.target.like(f"{marker}:%")).all():
         kill_family(db, target.split(":", 1)[1], "upgrade_retry")
+    if body.lang:
+        user.lang = body.lang
     pair, _ = start_session(db, user, body.device_name)
     family = db.query(t.family_id).filter(t.token_hash == token_hash("refresh", pair["refresh_token"])).scalar()
     # The audit row doubles as the "this legacy token already upgraded" record.
@@ -320,7 +327,8 @@ def reset_request(body: schemas.ResetRequestIn, request: Request, bg: Background
         db.commit()
         # Fragment, not query: the token never reaches a server or proxy log.
         url = f"{settings.public_base_url.rstrip('/')}/reset#token={tok}"
-        bg.add_task(mailer.send_safe, user.email, mt.reset_link(user.name, url, settings.reset_token_minutes))
+        bg.add_task(mailer.send_safe, user.email, mt.reset_link(user.name, url, settings.reset_token_minutes,
+                                                                user.lang))
     return _RESET_SENT
 
 
@@ -352,7 +360,18 @@ def me(user: models.User = Depends(get_current_user)):
         email_verified=user.email_verified_at is not None,
         approved=user.approved_at is not None,
         admin_2fa=user.totp_enabled_at is not None,
+        lang=user.lang,
     )
+
+
+@router.patch("/me", response_model=schemas.AccountOut)
+def set_lang(body: schemas.LangIn, user: models.User = Depends(get_current_user),
+             db: Session = Depends(get_db)):
+    """The app reports its language when the user changes it; mails follow."""
+    hit("account_lang:user", str(user.id), settings.rl_lang_user, settings.rl_account_user_window_s)
+    user.lang = body.lang
+    db.commit()
+    return me(user)
 
 
 def _current_family(request: Request, db: Session) -> str | None:
@@ -435,7 +454,7 @@ def change_email(body: schemas.EmailChangeIn, request: Request, bg: BackgroundTa
     code = issue_email_code(db, user, new)
     db.commit()
     _send_code(bg, user, new, code)
-    bg.add_task(mailer.send_safe, old, mt.email_changed(user.name, mailer.redact(new)))
+    bg.add_task(mailer.send_safe, old, mt.email_changed(user.name, mailer.redact(new), user.lang))
     return {"ok": True, "email": new, "email_verified": False}
 
 

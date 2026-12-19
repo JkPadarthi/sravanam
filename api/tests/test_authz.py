@@ -25,6 +25,7 @@ PUBLIC = {
 }
 USER = {
     ("GET", "/auth/me"): None, ("DELETE", "/auth/me"): None,
+    ("PATCH", "/auth/me"): {"lang": "te"},
     ("GET", "/auth/sessions"): None, ("DELETE", "/auth/sessions/{session_id}"): None,
     ("POST", "/auth/logout-all"): None,
     # Bearer = a legacy 7-day token; swaps it for an app2 session (tests/test_upgrade.py).
