@@ -18,6 +18,7 @@ from app.routers import (
     progress,
     request as requests_router,
 )
+from app.web_security import SecurityHeadersMiddleware, TrustedProxyMiddleware
 
 app = FastAPI(title=settings.app_name, version="0.2.0")
 
@@ -28,6 +29,11 @@ if settings.cors_origins:
         allow_methods=["*"],
         allow_headers=["Authorization", "Content-Type"],
     )
+
+# Added last = runs first: the real client IP / scheme is settled before the
+# security headers (HSTS needs the scheme) and before any route sees the request.
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(TrustedProxyMiddleware)
 
 
 @app.get("/health")

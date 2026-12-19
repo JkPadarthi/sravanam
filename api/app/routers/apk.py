@@ -25,6 +25,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from app.config import settings
+from app.web_security import csp_hash, web_csp
 
 router = APIRouter(tags=["app"])
 
@@ -148,6 +149,55 @@ _MAC_STEPS = (
     "Open Sravanam and sign in with the account you use on the web.",
 )
 
+# The page's two inline scripts live in constants so the CSP can allow exactly
+# these bytes by hash, instead of 'unsafe-inline'.
+_HEAD_SCRIPT = """
+  /* Same stored preference the web player uses, applied before first paint so
+     this page does not flash dark at someone who chose the light theme. */
+  try {
+    var t = JSON.parse(localStorage.getItem("sravanam_theme") || "null");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  } catch (e) {}
+"""
+
+_BODY_SCRIPT = """
+  (function () {
+    var SUN = '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+    var MOON = '<svg class="i" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>';
+    var btn = document.getElementById("themeBtn");
+    function paint() {
+      btn.innerHTML = document.documentElement.dataset.theme === "light" ? MOON : SUN;
+    }
+    btn.addEventListener("click", function () {
+      var next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem("sravanam_theme", JSON.stringify(next)); } catch (e) {}
+      paint();
+    });
+    paint();
+
+    document.getElementById("appSearch").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var q = document.getElementById("q").value.trim();
+      location.href = "/#/library" + (q ? "?q=" + encodeURIComponent(q) : "");
+    });
+
+    /* Admin is only a link for an admin account, and this page is public: ask
+       the API with the stored token instead of guessing. */
+    try {
+      var tok = JSON.parse(localStorage.getItem("sravanam_token") || "null");
+      if (tok) {
+        fetch("/auth/me", { headers: { Authorization: "Bearer " + tok } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (u) { if (u && u.is_admin) document.getElementById("adminLink").hidden = false; })
+          .catch(function () {});
+      }
+    } catch (e) {}
+  })();
+"""
+
+_PAGE_CSP = web_csp(csp_hash(_HEAD_SCRIPT), csp_hash(_BODY_SCRIPT))
+
 
 @router.api_route("/app/mac/release", methods=["GET", "HEAD"])
 def mac_release():
@@ -230,14 +280,7 @@ def app_page():
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/style.css?v=7">
 <style>{_PAGE_STYLE}</style>
-<script>
-  /* Same stored preference the web player uses, applied before first paint so
-     this page does not flash dark at someone who chose the light theme. */
-  try {{
-    var t = JSON.parse(localStorage.getItem("sravanam_theme") || "null");
-    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-  }} catch (e) {{}}
-</script>
+<script>{_HEAD_SCRIPT}</script>
 </head>
 <body>
 <header class="topbar">
@@ -271,43 +314,9 @@ where the signal isn't. Downloaded episodes play offline on Android.</p>
 
 {_TABBAR}
 
-<script>
-  (function () {{
-    var SUN = '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
-    var MOON = '<svg class="i" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>';
-    var btn = document.getElementById("themeBtn");
-    function paint() {{
-      btn.innerHTML = document.documentElement.dataset.theme === "light" ? MOON : SUN;
-    }}
-    btn.addEventListener("click", function () {{
-      var next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-      document.documentElement.dataset.theme = next;
-      try {{ localStorage.setItem("sravanam_theme", JSON.stringify(next)); }} catch (e) {{}}
-      paint();
-    }});
-    paint();
-
-    document.getElementById("appSearch").addEventListener("submit", function (e) {{
-      e.preventDefault();
-      var q = document.getElementById("q").value.trim();
-      location.href = "/#/library" + (q ? "?q=" + encodeURIComponent(q) : "");
-    }});
-
-    /* Admin is only a link for an admin account, and this page is public: ask
-       the API with the stored token instead of guessing. */
-    try {{
-      var tok = JSON.parse(localStorage.getItem("sravanam_token") || "null");
-      if (tok) {{
-        fetch("/auth/me", {{ headers: {{ Authorization: "Bearer " + tok }} }})
-          .then(function (r) {{ return r.ok ? r.json() : null; }})
-          .then(function (u) {{ if (u && u.is_admin) document.getElementById("adminLink").hidden = false; }})
-          .catch(function () {{}});
-      }}
-    }} catch (e) {{}}
-  }})();
-</script>
+<script>{_BODY_SCRIPT}</script>
 </body></html>"""
-    return HTMLResponse(html)
+    return HTMLResponse(html, headers={"Content-Security-Policy": _PAGE_CSP})
 
 
 @router.api_route("/app/download", methods=["GET", "HEAD"])
