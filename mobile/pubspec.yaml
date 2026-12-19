@@ -19,7 +19,10 @@ dependencies:
   # Access + refresh tokens and the cached account (it holds the email) live
   # here, encrypted with a key in the Android Keystore — never in
   # SharedPreferences, which is a plain XML file (THREAT_MODEL S-03 / G-11).
-  flutter_secure_storage: ^10.0.0
+  flutter_secure_storage: '>=9.2.2 <11.0.0'
+  # "Redmi Note 12" in Settings → Phones signed in, instead of a raw id. Reads
+  # Build.MANUFACTURER / Build.MODEL; needs no permission.
+  device_info_plus: '>=11.0.0 <13.0.0'
   path_provider: ^2.1.6
   # No Dart audio package: playback is Media3 in android/ (PlaybackService), and
   # a second engine would compete with it for audio focus.

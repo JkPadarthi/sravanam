@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'config.dart';
+import 'device_name.dart';
 import 'download_notifications.dart';
 import 'downloads.dart';
 import 'library_view.dart';
@@ -24,9 +25,13 @@ enum Phase { booting, signedOut, signedIn }
 /// Deliberately a single `ChangeNotifier` rather than a dependency-injection
 /// graph — one app, one user, one queue. Screens rebuild from [AppScope].
 class AppState extends ChangeNotifier {
-  AppState({TokenStore? store, Api? api})
+  AppState({TokenStore? store, Api? api, Future<String> Function()? deviceName})
     : store = store ?? SecureTokenStore(),
-      api = api ?? Api() {
+      api = api ?? Api(),
+      _deviceName = deviceName ?? readDeviceName {
+    this.api
+      ..persistTokens = _persistPair
+      ..onSessionEnded = _sessionEnded;
     playback = PlaybackService(
       api: api,
       downloads: downloads,
@@ -57,6 +62,8 @@ class AppState extends ChangeNotifier {
 
   /// Tokens and the cached account. Never SharedPreferences.
   final TokenStore store;
+
+  final Future<String> Function() _deviceName;
   final DownloadStore downloads = DownloadStore();
   late final PlaybackService playback;
 
@@ -64,6 +71,10 @@ class AppState extends ChangeNotifier {
 
   Phase phase = Phase.booting;
   User? user;
+
+  /// Why this phone was signed out without being asked (strings.dart key),
+  /// shown once on the sign-in screen. Null after a deliberate sign-out.
+  String? signedOutReason;
   /// The single production host. Not settable: the app talks to one server.
   String get baseUrl => Config.apiBase;
   ThemeMode themeMode = ThemeMode.dark;
@@ -185,15 +196,9 @@ class AppState extends ChangeNotifier {
       // the app still opens.
     }
 
-    var token = await store.read(SecureKeys.access);
-    var cachedUser = await store.read(SecureKeys.user);
-    if (token == null || token.isEmpty) {
-      token = prefs.getString(_kLegacyToken);
-      cachedUser = prefs.getString(_kLegacyUser);
-    }
-    if (token != null && token.isNotEmpty) {
-      api.token = token;
-      user = _decodeUser(cachedUser);
+    api.deviceName = await _deviceName();
+
+    if (await _restoreSession(prefs)) {
       phase = Phase.signedIn;
       notifyListeners();
       // A stale token must not look like a signed-in session for longer than
@@ -204,9 +209,9 @@ class AppState extends ChangeNotifier {
         await loadLibrary();
       } on ApiException catch (e) {
         if (e.unauthorized) {
-          await signOut();
+          await signOut(reason: 'errSessionEnded');
         } else {
-          libraryError = e.friendly;
+          libraryError = e.friendlyIn(S(lang));
         }
       }
     } else {
@@ -215,9 +220,55 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Puts the stored session back into [api]. True if there is one.
+  Future<bool> _restoreSession(SharedPreferences prefs) async {
+    final access = await store.read(SecureKeys.access);
+    final refresh = await store.read(SecureKeys.refresh);
+    final expMs = int.tryParse(await store.read(SecureKeys.accessExp) ?? '');
+    if (access != null && access.isNotEmpty && refresh != null && refresh.isNotEmpty) {
+      api.restorePair(TokenPair(
+        access: access,
+        refresh: refresh,
+        accessExpiresAt: expMs == null || expMs == 0
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(expMs),
+      ));
+      user = _decodeUser(await store.read(SecureKeys.user));
+      return true;
+    }
+    final legacy = (access != null && access.isNotEmpty) ? access : prefs.getString(_kLegacyToken);
+    if (legacy == null || legacy.isEmpty) return false;
+    api.token = legacy;
+    user = _decodeUser(await store.read(SecureKeys.user) ?? prefs.getString(_kLegacyUser));
+    return true;
+  }
+
+  /// Refresh order matters: the refresh token first, so a crash between writes
+  /// never leaves only the burnt one on disk.
+  Future<void> _persistPair(TokenPair pair) async {
+    final refresh = pair.refresh;
+    if (refresh != null) {
+      await store.write(SecureKeys.refresh, refresh);
+    } else {
+      await store.delete(SecureKeys.refresh);
+    }
+    await store.write(SecureKeys.access, pair.access);
+    await store.write(
+      SecureKeys.accessExp,
+      '${pair.accessExpiresAt?.millisecondsSinceEpoch ?? 0}',
+    );
+  }
+
+  /// The server refused the refresh token: signed out elsewhere, password
+  /// reset, or a copied token was replayed. Sign out cleanly and say so.
+  void _sessionEnded() {
+    if (phase != Phase.signedIn) return;
+    unawaited(signOut(reason: 'errSessionEnded'));
+  }
+
   Future<void> signIn({required String email, required String password}) async {
     final result = await api.login(email: email, password: password);
-    await _adopt(result.token, result.user);
+    await _adopt(result.user);
   }
 
   Future<void> register({
@@ -226,15 +277,15 @@ class AppState extends ChangeNotifier {
     required String password,
   }) async {
     final result = await api.register(name: name, email: email, password: password);
-    await _adopt(result.token, result.user);
+    await _adopt(result.user);
   }
 
-  Future<void> _adopt(String token, User signedInUser) async {
-    api.token = token;
+  /// The api has already persisted and adopted the token pair.
+  Future<void> _adopt(User signedInUser) async {
     user = signedInUser;
     phase = Phase.signedIn;
+    signedOutReason = null;
     libraryError = null;
-    await store.write(SecureKeys.access, token);
     await persistUser();
     notifyListeners();
     await loadLibrary();
@@ -247,11 +298,14 @@ class AppState extends ChangeNotifier {
     await signOut();
   }
 
-  Future<void> signOut() async {
+  /// [reason] is a strings.dart key for the sign-in screen when the sign-out
+  /// was not the listener's own choice.
+  Future<void> signOut({String? reason}) async {
     await playback.stop();
-    api.token = null;
+    api.clearSession();
     user = null;
     phase = Phase.signedOut;
+    signedOutReason = reason;
     series = const [];
     resume = const [];
     continueRows = const [];
@@ -312,10 +366,10 @@ class AppState extends ChangeNotifier {
       }
     } on ApiException catch (e) {
       if (e.unauthorized) {
-        await signOut();
+        await signOut(reason: 'errSessionEnded');
         return;
       }
-      libraryError = e.friendly;
+      libraryError = e.friendlyIn(S(lang));
     } finally {
       loadingLibrary = false;
       notifyListeners();

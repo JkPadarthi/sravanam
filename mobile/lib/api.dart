@@ -6,45 +6,145 @@ import 'package:http/http.dart' as http;
 import 'config.dart';
 import 'models.dart';
 
+// No Flutter imports here: `dart run tool/smoke.dart` uses this file as plain
+// Dart. Bilingual text for ApiException lives in strings.dart.
+
 /// Anything the server said, or failed to say, in a form the UI can show.
+///
+/// [message] is the raw reason (server `detail`, socket error) and belongs in
+/// the diagnostics block only. People see [friendlyIn]: one plain sentence in
+/// their language, chosen from [code] and [status], never the raw text.
 class ApiException implements Exception {
-  ApiException(this.status, this.message);
+  ApiException(this.status, this.message, {this.code});
 
   /// 0 means the request never reached the server.
   final int status;
   final String message;
 
+  /// The server's machine-readable `code` (`password_breached`,
+  /// `invalid_code`, `verify_email`, ...), or a client-side one
+  /// (`session_ended`).
+  final String? code;
+
   bool get unauthorized => status == 401;
 
-  String get friendly {
+  bool get offline => status == 0;
+
+  /// The server wants the email address verified before this action.
+  bool get needsVerification => code == 'verify_email';
+
+  /// The refresh token was refused: this phone is signed out.
+  bool get sessionEnded => code == 'session_ended';
+
+  /// Key into strings.dart for [friendlyIn].
+  String get messageKey {
+    switch (code) {
+      case 'password_breached':
+        return 'errBreached';
+      case 'password_too_short':
+        return 'shortPassword';
+      case 'password_too_long':
+        return 'errPasswordLong';
+      case 'invalid_code':
+        return 'errInvalidCode';
+      case 'wrong_password':
+        return 'errWrongPassword';
+      case 'same_email':
+        return 'errSameEmail';
+      case 'signup_closed':
+        return 'errSignupClosed';
+      case 'pending_approval':
+        return 'errPending';
+      case 'verify_email':
+        return 'errVerifyEmail';
+      case 'session_ended':
+        return 'errSessionEnded';
+      case 'turnstile_failed':
+        return 'errTryAgain';
+    }
+    // The one plain-detail 400 the app can hit on purpose (no `code` on it).
+    if (status == 400 && message == 'Email already registered') return 'errEmailTaken';
     switch (status) {
       case 0:
-        return "Couldn't reach the server. Check your connection and the server address in Settings.";
+        return 'errNetwork';
       case 401:
-        return 'Your session has expired. Please sign in again.';
+        return 'errSessionEnded';
       case 403:
-        return "That account isn't allowed to do this.";
+        return 'errForbidden';
       case 404:
-        return 'That item is no longer available.';
+        return 'errNotFound';
+      case 422:
+        return 'errCheckFields';
       case 429:
-        return 'Too many requests just now. Try again in a moment.';
-      default:
-        if (status >= 500) {
-          return 'The server had a problem. Try again shortly. ($status)';
-        }
-        return message;
+        return 'errRateLimit';
     }
+    if (status >= 500) return 'errServer';
+    return 'errGeneric';
   }
 
   @override
-  String toString() => 'ApiException($status): $message';
+  String toString() =>
+      'ApiException($status${code == null ? '' : ' $code'}): $message';
+}
+
+/// A short access token plus the refresh token that renews it.
+///
+/// [refresh] is null only for a legacy token (v1.8.9, 7 days, no session):
+/// such a phone is upgraded with `POST /auth/upgrade` at the next chance.
+class TokenPair {
+  const TokenPair({required this.access, this.refresh, this.accessExpiresAt});
+
+  final String access;
+  final String? refresh;
+
+  /// On this phone's clock, from `expires_in` — not the JWT's `exp`, so a phone
+  /// whose clock is off still refreshes on time.
+  final DateTime? accessExpiresAt;
+
+  static TokenPair fromJson(Map<String, dynamic> j, DateTime now) {
+    final access = j['access_token'];
+    if (access is! String || access.isEmpty) {
+      throw ApiException(500, 'The server sent an unexpected sign-in response.');
+    }
+    final refresh = j['refresh_token'];
+    final expiresIn = (j['expires_in'] as num?)?.toInt();
+    return TokenPair(
+      access: access,
+      refresh: refresh is String && refresh.isNotEmpty ? refresh : null,
+      accessExpiresAt: expiresIn == null ? null : now.add(Duration(seconds: expiresIn)),
+    );
+  }
+}
+
+/// One signed-in phone, as `GET /auth/sessions` lists it.
+class DeviceSession {
+  const DeviceSession({
+    required this.id,
+    required this.deviceName,
+    required this.lastUsedAt,
+    required this.current,
+  });
+
+  final String id;
+  final String deviceName;
+  final DateTime? lastUsedAt;
+  final bool current;
+
+  factory DeviceSession.fromJson(Map<String, dynamic> j) => DeviceSession(
+    id: (j['id'] as String?) ?? '',
+    deviceName: (j['device_name'] as String?) ?? '',
+    lastUsedAt: DateTime.tryParse((j['last_used_at'] as String?) ?? ''),
+    current: j['current'] == true,
+  );
 }
 
 /// Thin, explicit client over the FastAPI surface at `/openapi.json`.
 ///
 /// Routers are mounted at the root (`/catalog/series`, not `/api/catalog/...`).
 class Api {
-  Api();
+  Api({http.Client? client, DateTime Function()? clock})
+    : _client = client ?? http.Client(),
+      _now = clock ?? DateTime.now;
 
   /// Always the single production host; there is nothing to configure.
   /// [baseUrlOverride] exists only for `tool/smoke.dart` and tests.
@@ -52,11 +152,176 @@ class Api {
 
   String? baseUrlOverride;
 
-  String? token;
-
-  final http.Client _client = http.Client();
+  final http.Client _client;
+  final DateTime Function() _now;
 
   static const Duration _timeout = Duration(seconds: 25);
+
+  /// Refresh this long before the access token runs out, so a request never
+  /// leaves with a token that dies on the way.
+  static const Duration refreshMargin = Duration(seconds: 60);
+
+  // ------------------------------------------------------------ the session
+
+  String? _accessValue;
+  final List<void Function(String? token)> _tokenListeners = [];
+
+  /// Hears about every change of access token (rotation, sign-in, sign-out):
+  /// the native player re-reads its Authorization header from here.
+  void addTokenListener(void Function(String? token) listener) =>
+      _tokenListeners.add(listener);
+
+  void removeTokenListener(void Function(String? token) listener) =>
+      _tokenListeners.remove(listener);
+
+  void _setAccess(String? value) {
+    if (_accessValue == value) return);
+    _accessValue = value;
+    for (final l in List.of(_tokenListeners)) {
+      l(value);
+    }
+  }
+
+  String? get token => _accessValue;
+
+  /// Setting a bare token means a legacy (v1.8.9) token: no refresh, no expiry
+  /// known. app2 tokens come in through [adoptPair].
+  set token(String? value) {
+    refreshToken = null;
+    accessExpiresAt = null;
+    _setAccess(value);
+  }
+
+  String? refreshToken;
+  DateTime? accessExpiresAt;
+
+  /// True for a v1.8.9 token that still needs `POST /auth/upgrade`.
+  bool get isLegacy => token != null && refreshToken == null;
+
+  /// Sent as `device_name` on sign-in, so "Phones signed in" reads like a phone.
+  String deviceName = 'Android phone';
+
+  /// Called with every new pair BEFORE it is used. The old refresh token is
+  /// already dead on the server once rotation answers; if the app died with
+  /// only the old one on disk, the next launch would replay it, trip reuse
+  /// detection and sign the user out.
+  Future<void> Function(TokenPair pair)? persistTokens;
+
+  /// Called once when the server refuses the refresh token (signed out on
+  /// another phone, password reset, reuse detected).
+  void Function()? onSessionEnded;
+
+  /// The last raw failure, for Settings → diagnostics. Never shown as an error.
+  String? lastError;
+
+  /// The one refresh in flight, if any. Everything that needs a fresh token
+  /// awaits this same future: two refreshes with the same refresh token would
+  /// look like a stolen token to the server and end the session.
+  Future<void>? _refreshing;
+
+  /// Number of `/auth/refresh` calls made — read by tests and diagnostics.
+  int refreshCount = 0;
+
+  /// Persist, then use. See [persistTokens].
+  Future<void> adoptPair(TokenPair pair) async {
+    final persist = persistTokens;
+    if (persist != null) {
+      try {
+        await persist(pair);
+      } on Object catch (e) {
+        // Still use it: refusing would sign the user out right now, which is
+        // worse than the small chance of a replay after a crash.
+        lastError = 'Could not save the session: $e';
+      }
+    }
+    refreshToken = pair.refresh;
+    accessExpiresAt = pair.accessExpiresAt;
+    _setAccess(pair.access);
+  }
+
+  /// Restores a pair read back from secure storage (already persisted).
+  void restorePair(TokenPair pair) {
+    refreshToken = pair.refresh;
+    accessExpiresAt = pair.accessExpiresAt;
+    _setAccess(pair.access);
+  }
+
+  void clearSession() {
+    refreshToken = null;
+    accessExpiresAt = null;
+    _setAccess(null);
+  }
+
+  bool get _expiringSoon {
+    final exp = accessExpiresAt;
+    return refreshToken != null &&
+        exp != null &&
+        exp.difference(_now()) < refreshMargin;
+  }
+
+  /// Single-flight refresh: concurrent callers share one `/auth/refresh`.
+  Future<void> refreshSession() {
+    final running = _refreshing;
+    if (running != null) return running;
+    final next = _doRefresh().whenComplete(() => _refreshing = null);
+    _refreshing = next;
+    return next;
+  }
+
+  Future<void> _doRefresh() async {
+    final presented = refreshToken;
+    if (presented == null) {
+      throw ApiException(401, 'No refresh token', code: 'session_ended');
+    }
+    refreshCount++;
+    http.Response res;
+    try {
+      res = await _client
+          .post(
+            _uri('/auth/refresh'),
+            headers: _baseHeaders,
+            body: jsonEncode({'refresh_token': presented}),
+          )
+          .timeout(_timeout);
+    } on Exception catch (e) {
+      // Offline is not signed out: the pair stays, the next call tries again.
+      lastError = 'Refresh failed: $e';
+      throw ApiException(0, 'Refresh failed: $e');
+    }
+    final decoded = _decodeBody(res.body);
+    if (res.statusCode == 401 || res.statusCode == 400 || res.statusCode == 422) {
+      lastError = 'Refresh refused (${res.statusCode})';
+      // Only if nobody adopted a newer pair meanwhile (a sign-in on this
+      // screen while the refresh was in flight).
+      if (refreshToken == presented) {
+        clearSession();
+        onSessionEnded?.call();
+      }
+      throw ApiException(401, 'Session ended', code: 'session_ended');
+    }
+    if (res.statusCode >= 400) {
+      throw ApiException(res.statusCode, _detail(decoded) ?? 'Refresh failed', code: _code(decoded));
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw ApiException(500, 'The server sent an unexpected refresh response.');
+    }
+    await adoptPair(TokenPair.fromJson(decoded, _now()));
+  }
+
+  /// Refreshes first if the access token is about to run out. A network
+  /// failure here is not fatal: the token may still have a few seconds, and if
+  /// not the request itself reports "offline".
+  Future<void> ensureFresh() async {
+    if (!_expiringSoon) return;
+    try {
+      await refreshSession();
+    } on ApiException catch (e) {
+      if (e.offline || e.status == 429 || e.status >= 500) return;
+      rethrow;
+    }
+  }
+
+  // --------------------------------------------------------------- requests
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final base = Uri.parse('$baseUrl$path');
@@ -64,14 +329,16 @@ class Api {
     return base.replace(queryParameters: {...base.queryParameters, ...query});
   }
 
-  Map<String, String> get _jsonHeaders => {
+  /// `X-Client: app2` on everything: the server reads it on sign-in to hand out
+  /// a refresh token instead of a 7-day token, and ignores it elsewhere.
+  static const Map<String, String> _baseHeaders = {
     'Accept': 'application/json',
     'Content-Type': 'application/json',
-    if (token != null) 'Authorization': 'Bearer $token',
+    'X-Client': 'app2',
   };
 
   /// Headers a media request needs. ExoPlayer can send these; a browser's
-  /// `<audio>` element cannot, which is why the web client still uses `?token=`.
+  /// `<audio>` element cannot, which is why the web client uses signed links.
   ///
   /// The User-Agent matters: this host is behind Cloudflare, whose bot
   /// heuristics treat a library's default agent (`ExoPlayerLib/1.5.1`) as a
@@ -80,14 +347,20 @@ class Api {
   /// all, while the app reports a source error. A browser agent is the
   /// pragmatic, reversible fix; the request is still authenticated by the
   /// bearer token, and the origin does not care who is asking.
-  static const String _mediaUserAgent =
+  static const String mediaUserAgent =
       'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 
   Map<String, String> get mediaHeaders => {
     if (token != null) 'Authorization': 'Bearer $token',
-    'User-Agent': _mediaUserAgent,
+    'User-Agent': mediaUserAgent,
   };
+
+  /// [mediaHeaders] with a token that has at least [refreshMargin] left.
+  Future<Map<String, String>> freshMediaHeaders() async {
+    await ensureFresh();
+    return mediaHeaders;
+  }
 
   Uri streamUri(int itemId) => _uri('/media/$itemId/stream');
 
@@ -98,8 +371,9 @@ class Api {
   /// Short-lived signed link for the same stream, no Authorization header.
   ///
   /// `GET /media/{id}/url` returns a relative path with `uid`, `exp` and `sig`
-  /// signed by the server. It exists for browsers whose <audio> cannot send
-  /// headers; the app uses it as a fallback when a header'd request is refused.
+  /// signed by the server, valid for hours (MEDIA_URL_TTL, 6 h today) — far
+  /// longer than one chapter, and independent of the 15-minute access token.
+  /// See PlaybackService for why playback uses these.
   Future<Uri> signedMediaUri(int itemId) async {
     final j = await _send('GET', '/media/$itemId/url');
     final path = (j as Map<String, dynamic>)['stream'] as String?;
@@ -115,10 +389,11 @@ class Api {
     final watch = Stopwatch()..start();
     final lastByte = bytes - 1;
     try {
+      final headers = await freshMediaHeaders();
       final res = await _client
           .get(
             streamUri(itemId),
-            headers: {...mediaHeaders, 'Range': 'bytes=0-$lastByte'},
+            headers: {...headers, 'Range': 'bytes=0-$lastByte'},
           )
           .timeout(const Duration(seconds: 20));
       watch.stop();
@@ -130,44 +405,85 @@ class Api {
     }
   }
 
+  Future<http.Response> _raw(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    Map<String, String>? query,
+    String? bearer,
+  }) async {
+    final request = http.Request(method, _uri(path, query))
+      ..headers.addAll(_baseHeaders);
+    if (bearer != null) request.headers['Authorization'] = 'Bearer $bearer';
+    if (body != null) request.body = jsonEncode(body);
+    try {
+      final streamed = await _client.send(request).timeout(_timeout);
+      return await http.Response.fromStream(streamed);
+    } on SocketException catch (e) {
+      throw _offline('Network unreachable: ${e.message}');
+    } on HttpException catch (e) {
+      throw _offline('Network error: ${e.message}');
+    } on Exception catch (e) {
+      // Timeouts, TLS failures and closed sockets all land here; keep the reason
+      // instead of a bare "Request failed", which tells nobody anything.
+      throw _offline('Request failed: $e');
+    }
+  }
+
+  ApiException _offline(String why) {
+    lastError = why;
+    return ApiException(0, why);
+  }
+
+  /// [auth] false for the sign-in endpoints, which must not carry an old token.
+  /// [bearer] overrides the token (the legacy token on `/auth/upgrade`).
   Future<dynamic> _send(
     String method,
     String path, {
     Map<String, dynamic>? body,
     Map<String, String>? query,
+    bool auth = true,
+    String? bearer,
   }) async {
-    final request = http.Request(method, _uri(path, query))
-      ..headers.addAll(_jsonHeaders);
-    if (body != null) request.body = jsonEncode(body);
+    if (auth && bearer == null) await ensureFresh();
+    final sentWith = bearer ?? (auth ? token : null);
+    var response = await _raw(method, path, body: body, query: query, bearer: sentWith);
 
-    http.Response response;
-    try {
-      final streamed = await _client.send(request).timeout(_timeout);
-      response = await http.Response.fromStream(streamed);
-    } on SocketException catch (e) {
-      throw ApiException(0, 'Network unreachable: ${e.message}');
-    } on HttpException catch (e) {
-      throw ApiException(0, 'Network error: ${e.message}');
-    } on Exception catch (e) {
-      // Timeouts, TLS failures and closed sockets all land here; keep the reason
-      // instead of a bare "Request failed", which tells nobody anything.
-      throw ApiException(0, 'Request failed: $e');
-    }
-
-    final raw = response.body;
-    dynamic decoded;
-    if (raw.isNotEmpty) {
-      try {
-        decoded = jsonDecode(raw);
-      } on FormatException {
-        decoded = null;
+    // Reactive refresh: one retry, after at most one refresh. If another
+    // request already rotated the token while this one was in flight, just
+    // retry with the new token — refreshing again would replay a dead one.
+    if (response.statusCode == 401 &&
+        auth &&
+        bearer == null &&
+        sentWith != null &&
+        refreshToken != null) {
+      if (token == sentWith) await refreshSession();
+      final now = token;
+      if (now != null && now != sentWith) {
+        response = await _raw(method, path, body: body, query: query, bearer: now);
       }
     }
 
+    final decoded = _decodeBody(response.body);
     if (response.statusCode >= 400) {
-      throw ApiException(response.statusCode, _detail(decoded) ?? response.reasonPhrase ?? 'Request failed');
+      final e = ApiException(
+        response.statusCode,
+        _detail(decoded) ?? response.reasonPhrase ?? 'Request failed',
+        code: _code(decoded),
+      );
+      lastError = e.toString();
+      throw e;
     }
     return decoded;
+  }
+
+  static dynamic _decodeBody(String raw) {
+    if (raw.isEmpty) return null;
+    try {
+      return jsonDecode(raw);
+    } on FormatException {
+      return null;
+    }
   }
 
   /// FastAPI says either `{"detail": "..."}` or a validation array.
@@ -182,6 +498,15 @@ class Api {
     return null;
   }
 
+  /// `code` from an ApiError body; the verification gate says it in `detail`.
+  String? _code(dynamic decoded) {
+    if (decoded is! Map) return null;
+    final code = decoded['code'];
+    if (code is String && code.isNotEmpty) return code;
+    if (decoded['detail'] == 'verify_email') return 'verify_email';
+    return null;
+  }
+
   // ---------------------------------------------------------------- auth
 
   Future<({String token, User user})> register({
@@ -192,7 +517,14 @@ class Api {
     final j = await _send(
       'POST',
       '/auth/register',
-      body: {'name': name.trim(), 'email': email.trim(), 'password': password},
+      auth: false,
+      body: {
+        'name': name.trim(),
+        'email': email.trim(),
+        'password': password,
+        'client': 'app2',
+        'device_name': deviceName,
+      },
     );
     return _authResult(j);
   }
@@ -204,24 +536,91 @@ class Api {
     final j = await _send(
       'POST',
       '/auth/login',
-      body: {'email': email.trim(), 'password': password},
+      auth: false,
+      body: {
+        'email': email.trim(),
+        'password': password,
+        'client': 'app2',
+        'device_name': deviceName,
+      },
     );
     return _authResult(j);
   }
 
-  ({String token, User user}) _authResult(dynamic j) {
-    final map = j as Map<String, dynamic>;
-    final t = map['access_token'] as String?;
-    final u = map['user'];
-    if (t == null || u is! Map<String, dynamic>) {
+  /// Adopts (persists, then uses) the pair from a sign-in response.
+  Future<({String token, User user})> _authResult(dynamic j) async {
+    if (j is Map<String, dynamic> && j['code'] == 'pending_approval') {
+      // A 202 from sign-up while new accounts wait for approval.
+      throw ApiException(403, (j['detail'] as String?) ?? 'Pending approval', code: 'pending_approval');
+    }
+    if (j is! Map<String, dynamic> || j['user'] is! Map<String, dynamic>) {
       throw ApiException(500, 'The server sent an unexpected sign-in response.');
     }
-    return (token: t, user: User.fromJson(u));
+    final pair = TokenPair.fromJson(j, _now());
+    await adoptPair(pair);
+    return (token: pair.access, user: User.fromJson(j['user'] as Map<String, dynamic>));
+  }
+
+  /// Swaps the legacy v1.8.9 token for an app2 pair (server: POST
+  /// /auth/upgrade). The pair is persisted before it replaces the legacy token.
+  Future<void> upgradeLegacy(String legacyToken) async {
+    final j = await _send(
+      'POST',
+      '/auth/upgrade',
+      bearer: legacyToken,
+      body: {'device_name': deviceName},
+    );
+    if (j is! Map<String, dynamic>) {
+      throw ApiException(500, 'The server sent an unexpected upgrade response.');
+    }
+    final pair = TokenPair.fromJson(j, _now());
+    if (pair.refresh == null) {
+      throw ApiException(500, 'The upgrade response had no refresh token.');
+    }
+    await adoptPair(pair);
   }
 
   Future<User> me() async {
     final j = await _send('GET', '/auth/me');
     return User.fromJson(j as Map<String, dynamic>);
+  }
+
+  /// Always the same answer, whether or not the address has an account.
+  Future<void> requestPasswordReset(String email) async {
+    await _send('POST', '/auth/reset/request', auth: false, body: {'email': email.trim()});
+  }
+
+  Future<void> requestVerificationCode(String email) async {
+    await _send('POST', '/auth/verify/request', auth: false, body: {'email': email.trim()});
+  }
+
+  Future<void> confirmVerificationCode(String email, String code) async {
+    await _send(
+      'POST',
+      '/auth/verify/confirm',
+      auth: false,
+      body: {'email': email.trim(), 'code': code.trim()},
+    );
+  }
+
+  Future<List<DeviceSession>> sessions() async {
+    final j = await _send('GET', '/auth/sessions');
+    return (j as List<dynamic>)
+        .map((e) => DeviceSession.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> signOutDevice(String sessionId) async {
+    await _send('DELETE', '/auth/sessions/${Uri.encodeComponent(sessionId)}');
+  }
+
+  Future<void> logoutAll() async {
+    await _send('POST', '/auth/logout-all');
+  }
+
+  /// The server keeps this phone's session and ends every other one.
+  Future<void> changePassword({required String current, required String next}) async {
+    await _send('POST', '/auth/password', body: {'current': current, 'new': next});
   }
 
   // ------------------------------------------------------------- catalog

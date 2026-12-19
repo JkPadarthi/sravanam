@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'api.dart';
+
 /// Two languages, one map each. A missing Telugu key falls back to English
 /// rather than showing a raw identifier to a listener.
 enum Lang { en, te }
@@ -130,7 +132,65 @@ class S {
     'nowPlaying': 'Now playing',
     'nothingPlaying': 'Nothing playing',
     'queueEmpty': 'Nothing queued',
-    'deleteAccountNote': 'To delete your account, write to the address in Settings → About.',
+    'deleteAccountNote': 'To delete your account, write to the address in Settings → About.',    // ---- errors: one plain sentence each, never a raw exception
+    'errNetwork': "Can't reach Sravanam. Check your internet and try again.",
+    'errSessionEnded': 'You were signed out on this phone. Please sign in again.',
+    'errBadLogin': 'Email or password is wrong.',
+    'errForbidden': "This account can't do that.",
+    'errNotFound': 'That item is no longer available.',
+    'errRateLimit': 'Too many tries just now. Please wait a minute and try again.',
+    'errServer': 'Sravanam has a problem right now. Please try again in a little while.',
+    'errGeneric': 'Something went wrong. Please try again.',
+    'errTryAgain': 'Please try again in a moment.',
+    'errCheckFields': 'Please check what you typed and try again.',
+    'errBreached': 'This password has leaked on other sites. Please pick a different one.',
+    'errPasswordLong': 'That password is too long. Use at most 128 characters.',
+    'errInvalidCode': 'That code is wrong or too old. Ask for a new one.',
+    'errWrongPassword': 'Your current password is not right.',
+    'errSameEmail': 'That is already your email address.',
+    'errEmailTaken': 'That email already has an account. Try signing in.',
+    'errSignupClosed': 'New accounts are closed right now. Please ask Bunny.',
+    'errPending': 'Your account is waiting for approval. Please ask Bunny.',
+    'errVerifyEmail': 'Please confirm your email address first.',
+    // ---- forgot password
+    'forgotPassword': 'Forgot password?',
+    'forgotTitle': 'Reset your password',
+    'forgotLede': 'Type your email. We will send you a link to set a new password.',
+    'forgotSend': 'Send link',
+    'forgotSent': 'Check your email for a link.',
+    'forgotSentBody': 'Open the link on this phone or any computer to set a new password, then sign in here.',
+    'backToSignIn': 'Back to sign in',
+    // ---- verify email
+    'verifyTitle': 'Confirm your email',
+    'verifySent': 'We sent a 6-digit code to {email}',
+    'verifyCode': '6-digit code',
+    'verifyConfirm': 'Confirm',
+    'verifyResend': 'Send again',
+    'verifyResendIn': 'Send again in {n} s',
+    'verifyResent': 'A new code is on its way.',
+    'verifyDone': 'Email confirmed. Thank you.',
+    'verifyLater': 'Later',
+    'verifyBanner': 'Please confirm your email address.',
+    // ---- account
+    'accountTitle': 'Account',
+    'phonesSignedIn': 'Phones signed in',
+    'thisPhone': 'This phone',
+    'lastUsed': 'Last used {when}',
+    'signOutPhone': 'Sign out',
+    'signOutPhoneTitle': 'Sign out {device}?',
+    'signOutPhoneBody': 'That phone will need the password to sign in again.',
+    'signOutPhoneDone': 'Signed out.',
+    'signOutAll': 'Sign out on all phones',
+    'signOutAllBody': 'Every phone, this one too, will need the password to sign in again.',
+    'changePassword': 'Change password',
+    'currentPassword': 'Current password',
+    'newPassword': 'New password',
+    'showPassword': 'Show password',
+    'hidePassword': 'Hide password',
+    'savePassword': 'Save new password',
+    'passwordChanged': 'Password changed. Other phones were signed out.',
+    'loadFailed': "Couldn't load this. Pull down to try again.",
+    'unknownDevice': 'Unknown phone',
   };
 
   static const Map<String, String> _te = {
@@ -233,7 +293,61 @@ class S {
     'minutes': 'నిమి',
     'nowPlaying': 'ఇప్పుడు వింటున్నది',
     'nothingPlaying': 'ఏమీ వినిపించడం లేదు',
-    'freeNote': 'ఆడియో బహిరంగంగా లభ్యమయ్యే ప్రవచనాల నుండి; మూల లింకులు తెరిచే ఉంటాయి.',
+    'freeNote': 'ఆడియో బహిరంగంగా లభ్యమయ్యే ప్రవచనాల నుండి; మూల లింకులు తెరిచే ఉంటాయి.',    'errNetwork': 'శ్రవణంను చేరలేకపోతున్నాం. ఇంటర్నెట్ చూసి మళ్ళీ ప్రయత్నించండి.',
+    'errSessionEnded': 'ఈ ఫోన్‌లో మీరు సైన్ అవుట్ అయ్యారు. దయచేసి మళ్ళీ సైన్ ఇన్ చేయండి.',
+    'errBadLogin': 'ఇమెయిల్ లేదా పాస్‌వర్డ్ తప్పు.',
+    'errForbidden': 'ఈ ఖాతాతో అది చేయలేరు.',
+    'errNotFound': 'అది ఇప్పుడు అందుబాటులో లేదు.',
+    'errRateLimit': 'ఇప్పుడే చాలా ప్రయత్నాలు జరిగాయి. ఒక నిమిషం ఆగి మళ్ళీ ప్రయత్నించండి.',
+    'errServer': 'శ్రవణంలో ఇప్పుడు సమస్య ఉంది. కాసేపట్లో మళ్ళీ ప్రయత్నించండి.',
+    'errGeneric': 'ఏదో తప్పు జరిగింది. మళ్ళీ ప్రయత్నించండి.',
+    'errTryAgain': 'కాసేపట్లో మళ్ళీ ప్రయత్నించండి.',
+    'errCheckFields': 'మీరు టైప్ చేసింది ఒకసారి చూసి మళ్ళీ ప్రయత్నించండి.',
+    'errBreached': 'ఈ పాస్‌వర్డ్ ఇతర సైట్లలో బయటపడింది. దయచేసి వేరేది ఎంచుకోండి.',
+    'errPasswordLong': 'పాస్‌వర్డ్ చాలా పొడవుగా ఉంది. 128 అక్షరాల లోపు వాడండి.',
+    'errInvalidCode': 'ఆ కోడ్ తప్పు లేదా పాతది. కొత్తది అడగండి.',
+    'errWrongPassword': 'మీ ప్రస్తుత పాస్‌వర్డ్ సరిగ్గా లేదు.',
+    'errSameEmail': 'అది ఇప్పటికే మీ ఇమెయిల్.',
+    'errEmailTaken': 'ఈ ఇమెయిల్‌కు ఇప్పటికే ఖాతా ఉంది. సైన్ ఇన్ చేయండి.',
+    'errSignupClosed': 'ప్రస్తుతం కొత్త ఖాతాలు తెరవడం లేదు. దయచేసి బన్నీని అడగండి.',
+    'errPending': 'మీ ఖాతా ఆమోదం కోసం వేచి ఉంది. దయచేసి బన్నీని అడగండి.',
+    'errVerifyEmail': 'ముందుగా మీ ఇమెయిల్‌ను నిర్ధారించండి.',
+    'forgotPassword': 'పాస్‌వర్డ్ మర్చిపోయారా?',
+    'forgotTitle': 'పాస్‌వర్డ్ మార్చండి',
+    'forgotLede': 'మీ ఇమెయిల్ టైప్ చేయండి. కొత్త పాస్‌వర్డ్ పెట్టడానికి లింక్ పంపుతాం.',
+    'forgotSend': 'లింక్ పంపండి',
+    'forgotSent': 'లింక్ కోసం మీ ఇమెయిల్ చూడండి.',
+    'forgotSentBody': 'ఆ లింక్‌ను ఈ ఫోన్‌లో లేదా ఏ కంప్యూటర్‌లోనైనా తెరిచి కొత్త పాస్‌వర్డ్ పెట్టండి, తర్వాత ఇక్కడ సైన్ ఇన్ చేయండి.',
+    'backToSignIn': 'సైన్ ఇన్‌కు వెనక్కి',
+    'verifyTitle': 'మీ ఇమెయిల్ నిర్ధారించండి',
+    'verifySent': '{email} కు 6 అంకెల కోడ్ పంపాం',
+    'verifyCode': '6 అంకెల కోడ్',
+    'verifyConfirm': 'నిర్ధారించండి',
+    'verifyResend': 'మళ్ళీ పంపండి',
+    'verifyResendIn': '{n} సె. తర్వాత మళ్ళీ పంపండి',
+    'verifyResent': 'కొత్త కోడ్ వస్తోంది.',
+    'verifyDone': 'ఇమెయిల్ నిర్ధారించబడింది. ధన్యవాదాలు.',
+    'verifyLater': 'తర్వాత',
+    'verifyBanner': 'దయచేసి మీ ఇమెయిల్‌ను నిర్ధారించండి.',
+    'accountTitle': 'ఖాతా',
+    'phonesSignedIn': 'సైన్ ఇన్ అయిన ఫోన్లు',
+    'thisPhone': 'ఈ ఫోన్',
+    'lastUsed': 'చివరిగా వాడింది {when}',
+    'signOutPhone': 'సైన్ అవుట్',
+    'signOutPhoneTitle': '{device} ను సైన్ అవుట్ చేయాలా?',
+    'signOutPhoneBody': 'ఆ ఫోన్‌లో మళ్ళీ సైన్ ఇన్ చేయడానికి పాస్‌వర్డ్ కావాలి.',
+    'signOutPhoneDone': 'సైన్ అవుట్ అయింది.',
+    'signOutAll': 'అన్ని ఫోన్లలో సైన్ అవుట్',
+    'signOutAllBody': 'ఈ ఫోన్‌తో సహా ప్రతి ఫోన్‌లో మళ్ళీ సైన్ ఇన్ చేయడానికి పాస్‌వర్డ్ కావాలి.',
+    'changePassword': 'పాస్‌వర్డ్ మార్చండి',
+    'currentPassword': 'ప్రస్తుత పాస్‌వర్డ్',
+    'newPassword': 'కొత్త పాస్‌వర్డ్',
+    'showPassword': 'పాస్‌వర్డ్ చూపించు',
+    'hidePassword': 'పాస్‌వర్డ్ దాచు',
+    'savePassword': 'కొత్త పాస్‌వర్డ్ సేవ్ చేయండి',
+    'passwordChanged': 'పాస్‌వర్డ్ మారింది. ఇతర ఫోన్లు సైన్ అవుట్ అయ్యాయి.',
+    'loadFailed': 'ఇది తెరవలేకపోయాం. కిందికి లాగి మళ్ళీ ప్రయత్నించండి.',
+    'unknownDevice': 'తెలియని ఫోన్',
   };
 
   String call(String key) {
@@ -256,6 +370,15 @@ class S {
         return raw;
     }
   }
+}
+
+/// The one sentence a person sees for an [ApiException]; the raw reason stays
+/// in diagnostics.
+extension ApiExceptionText on ApiException {
+  String friendlyIn(S s) => s(messageKey);
+
+  /// English, for places without a language at hand.
+  String get friendly => friendlyIn(const S(Lang.en));
 }
 
 /// `1 episode` / `12 episodes`, in whichever language is active.
