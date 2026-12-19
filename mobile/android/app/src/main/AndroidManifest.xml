@@ -14,12 +14,20 @@
       Cleartext stays off: the app talks to exactly one https:// host.
       If a future build ever needs a local address, add it as a debug-only
       network-security exception — never as a global flag.
+
+      Backup is off (THREAT_MODEL S-03 / G-11): no adb backup, no cloud backup
+      (allowBackup / fullBackupContent, Android 11 and older) and no cloud or
+      device-to-device copy on Android 12+ (dataExtractionRules). The session
+      tokens must never leave this phone.
     -->
     <application
         android:label="Sravanam"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="false"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true">
         <activity
             android:name=".MainActivity"

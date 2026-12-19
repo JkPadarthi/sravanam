@@ -142,6 +142,12 @@ class MediaBridge(private val context: Context) :
             probe(call, result)
             return
         }
+        // Process-wide, so it lands even before the service binds.
+        if (call.method == "setAuth") {
+            AuthHeader.value = call.argument<String>("authorization")
+            result.success(true)
+            return
+        }
         val p = player
         if (p == null) {
             // Not an error: remember the queue and apply it the moment the
@@ -209,7 +215,12 @@ class MediaBridge(private val context: Context) :
         positionMs: Long,
         headers: Map<String, String>,
     ) {
-        PlaybackService.instance?.httpFactory?.setDefaultRequestProperties(headers)
+        // The token goes to AuthHeader (re-read per request); the rest stays a
+        // fixed default. Setting Authorization as a default property would
+        // freeze a 15-minute token into an hour-long chapter.
+        headers["Authorization"]?.let { AuthHeader.value = it }
+        PlaybackService.instance?.httpFactory
+            ?.setDefaultRequestProperties(headers.filterKeys { !it.equals("Authorization", true) })
         lastError = null
         val items = raw.map { m ->
             val id = m["id"]?.toString() ?: ""

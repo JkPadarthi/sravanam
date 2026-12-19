@@ -26,7 +26,7 @@ Future<void> playItem(
     );
     if (context.mounted) await openPlayer(context);
   } on ApiException catch (e) {
-    if (context.mounted) showSnack(context, e.friendly);
+    if (context.mounted) showSnack(context, e.friendlyIn(context.s));
   } on Exception catch (first) {
     // A header'd stream was refused. Retry the same episode over a signed link
     // — a different transport for the same bytes — and say exactly what both
@@ -71,7 +71,7 @@ Future<void> playResume(BuildContext context, Resume resume) async {
     );
     if (context.mounted) await openPlayer(context);
   } on ApiException catch (e) {
-    if (context.mounted) showSnack(context, e.friendly);
+    if (context.mounted) showSnack(context, e.friendlyIn(context.s));
   } on Object catch (e) {
     // A card tap that dies silently is the worst outcome: play the one chapter
     // we already hold, in a queue of its own, and say what happened.
@@ -128,13 +128,14 @@ Future<void> downloadItem(BuildContext context, {required Series series, require
       item: item,
       series: series,
       uri: state.api.downloadUri(item.id),
-      headers: state.api.mediaHeaders,
+      headers: state.api.freshMediaHeaders,
+      onUnauthorized: state.api.recoverFromUnauthorized,
     );
     if (context.mounted) showSnack(context, '${itemTitle(item.title, state.lang)} — downloaded');
   } on DownloadCancelled {
     // The listener asked for it; a "failed" snack would be wrong.
   } on ApiException catch (e) {
-    if (context.mounted) showSnack(context, e.friendly);
+    if (context.mounted) showSnack(context, e.friendlyIn(context.s));
   } on Exception {
     if (context.mounted) showSnack(context, 'Download failed. Try again.');
   }
@@ -176,7 +177,8 @@ Future<void> downloadWholeSeries(
     series: series,
     items: items,
     uriFor: (id) => state.api.downloadUri(id),
-    headers: state.api.mediaHeaders,
+    headers: state.api.freshMediaHeaders,
+    onUnauthorized: state.api.recoverFromUnauthorized,
   );
   if (context.mounted) {
     final done = state.downloads.downloadedCount(items);

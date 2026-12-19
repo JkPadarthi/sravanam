@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../api.dart';
 import '../config.dart';
 import '../scope.dart';
 import '../strings.dart';
 import '../theme.dart';
+import 'account_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -88,59 +88,78 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
         children: [
           // ---------------------------------------------------------- account
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: p.surface,
+          // The whole card opens Account: phones signed in, password, delete.
+          Material(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: p.line),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle),
-                  alignment: Alignment.center,
-                  child: Text(
-                    state.user?.initial ?? '?',
-                    style: T.display(20, color: p.accentInk, wght: 650),
-                  ),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
+              ),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: p.line),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        state.user?.name ?? '',
-                        style: T.display(16, color: p.ink, wght: 620),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle),
+                      alignment: Alignment.center,
+                      child: Text(
+                        state.user?.initial ?? '?',
+                        style: T.display(20, color: p.accentInk, wght: 650),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        state.user?.email ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: T.body(12.5, color: p.ink3),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            state.user?.name ?? '',
+                            style: T.display(16, color: p.ink, wght: 620),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            state.user?.email ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: T.body(12.5, color: p.ink3),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    if (state.user?.isAdmin == true)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: p.accentSoft,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          'admin',
+                          style: T.body(10.5, color: p.accentText, wght: 620),
+                        ),
+                      ),
+                    const SizedBox(width: 6),
+                    Semantics(
+                      label: s('accountTitle'),
+                      child: Icon(Icons.chevron_right, color: p.ink3),
+                    ),
+                  ],
                 ),
-                if (state.user?.isAdmin == true)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: p.accentSoft,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      'admin',
-                      style: T.body(10.5, color: p.accentText, wght: 620),
-                    ),
-                  ),
-              ],
+              ),
             ),
           ),
+          if (state.needsVerification) ...[
+            const SizedBox(height: 10),
+            Text(s('verifyBanner'), style: T.body(14, color: p.accentText, wght: 560)),
+          ],
 
           const SizedBox(height: 24),
           _Label(s('appearance')),
@@ -278,42 +297,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
 
-          const SizedBox(height: 18),
-          OutlinedButton.icon(
-            onPressed: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: Text(s('deleteAccount')),
-                  content: Text(s('deleteAccountBody')),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(false),
-                      child: Text(s('cancel')),
-                    ),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFB3261E),
-                      ),
-                      onPressed: () => Navigator.of(context).pop(true),
-                      child: Text(s('deleteAccountConfirm')),
-                    ),
-                  ],
-                ),
-              );
-              if (ok != true) return;
-              try {
-                await state.deleteAccount();
-                if (!context.mounted) return;
-                Navigator.of(context).maybePop();
-              } on ApiException catch (e) {
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(SnackBar(content: Text(e.friendly)));
-              }
-            },
-            icon: const Icon(Icons.person_remove_outlined, size: 18),
-            label: Text(s('deleteAccount')),
+          const SizedBox(height: 8),
+          // Delete account lives in Account (one tap up), next to the other
+          // account actions.
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
+            ),
+            child: Text(s('deleteAccount')),
           ),
 
           const SizedBox(height: 26),
@@ -339,6 +331,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 Text(
                   'Last load: ${state.playback.lastLoadFailure ?? 'ok'}',
+                  style: T.body(12, color: p.ink3, height: 1.4),
+                ),
+                // Raw reasons live here, never in an error people see.
+                Text(
+                  'Last API error: ${state.api.lastError ?? 'none'} · '
+                  'session ${state.api.isLegacy ? 'legacy' : 'app2'} · '
+                  'refreshes ${state.api.refreshCount}',
                   style: T.body(12, color: p.ink3, height: 1.4),
                 ),
                 Text(

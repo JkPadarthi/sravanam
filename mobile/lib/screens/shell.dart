@@ -5,6 +5,7 @@ import '../screens/home_screen.dart';
 import '../screens/library_screen.dart';
 import '../screens/player_screen.dart';
 import '../screens/requests_screen.dart';
+import '../screens/verify_email_screen.dart';
 import '../scope.dart';
 import '../strings.dart';
 import '../telugu_titles.dart';
@@ -33,7 +34,20 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final p = Pal.of(context);
     final s = context.s;
-    final downloadCount = AppScope.of(context).downloads.count;
+    final state = AppScope.of(context);
+    final downloadCount = state.downloads.count;
+
+    // Unconfirmed email: the one verification screen opens by itself once per
+    // launch; after "Later" a slim banner stays. Listening is never blocked.
+    if (state.needsVerification && !state.verifyPromptShown) {
+      state.verifyPromptShown = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.of(context).push(
+          MaterialPageRoute<bool>(builder: (_) => const VerifyEmailScreen()),
+        );
+      });
+    }
 
     final items = [
       (_NavItem(Icons.home_outlined, Icons.home_rounded, s('home')), 0),
@@ -43,7 +57,20 @@ class _ShellState extends State<Shell> {
     ];
 
     return Scaffold(
-      body: IndexedStack(index: _tab, children: _tabs),
+      body: Column(
+        children: [
+          if (state.needsVerification) const _VerifyBanner(),
+          Expanded(
+            // The banner already sits below the status bar; the tabs must not
+            // add that inset a second time.
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: state.needsVerification,
+              child: IndexedStack(index: _tab, children: _tabs),
+            ),
+          ),
+        ],
+      ),
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
           color: p.surface,
@@ -247,6 +274,46 @@ class _MiniButton extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.all(big ? 6 : 8),
         child: Icon(icon, size: big ? 30 : 21, color: big ? p.ink : p.ink2),
+      ),
+    );
+  }
+}
+
+/// "Please confirm your email address." — one tap to the verification screen.
+class _VerifyBanner extends StatelessWidget {
+  const _VerifyBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    return Material(
+      color: p.accentSoft,
+      child: SafeArea(
+        bottom: false,
+        child: InkWell(
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<bool>(builder: (_) => const VerifyEmailScreen()),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.mark_email_unread_outlined, size: 22, color: p.accentText),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      context.s('verifyBanner'),
+                      style: T.body(15, color: p.ink, wght: 560),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, color: p.ink3),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

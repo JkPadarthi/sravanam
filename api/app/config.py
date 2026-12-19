@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     rl_register_ip_window_s: int = 60 * 60
     rl_refresh_ip: int = 60
     rl_refresh_ip_window_s: int = 60
+    # One-time legacy -> app2 swap at the first launch of v1.9.0: a family behind one
+    # NAT is a handful of phones, so these are generous for people, tight for scripts.
+    rl_upgrade_ip: int = 20
+    rl_upgrade_user: int = 5
+    rl_upgrade_window_s: int = 60 * 60
     rl_verify_request_ip: int = 10
     rl_verify_request_email: int = 5
     rl_verify_request_window_s: int = 60 * 60

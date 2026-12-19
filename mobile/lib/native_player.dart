@@ -114,6 +114,12 @@ class NativeAudio {
         'headers': headers,
       });
 
+  /// The Authorization header the native player stamps on every request it
+  /// opens from now on — including Range requests in the middle of a chapter —
+  /// without touching the queue. Null clears it.
+  Future<void> setAuthorization(String? value) =>
+      _call('setAuth', {'authorization': value});
+
   Future<void> play() => _call('play');
   Future<void> pause() => _call('pause');
   Future<void> seek(Duration position) =>

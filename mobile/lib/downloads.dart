@@ -84,7 +84,12 @@ final RegExp _coverName = RegExp(r'^cover_([sb]?\d+)\.(png|jpg|webp)$');
 /// Never a shared Downloads folder: these files are the app's own cache, the
 /// index lives in preferences, and deleting the app takes them with it.
 class DownloadStore extends ChangeNotifier {
-  DownloadStore();
+  /// [clientFactory] and [directory] exist for tests.
+  DownloadStore({http.Client Function()? clientFactory, Directory? directory})
+    : _newClient = clientFactory ?? http.Client.new,
+      _dir = directory;
+
+  final http.Client Function() _newClient;
 
   static const String _prefsKey = 'offline.index.v2';
 
@@ -229,7 +234,7 @@ class DownloadStore extends ChangeNotifier {
   Future<void> _fetchCover(String artKey, Uri? uri) async {
     if (uri == null || coverPathOf(artKey) != null) return;
     if (!_coverFetching.add(artKey)) return;
-    final client = http.Client();
+    final client = _newClient();
     File? partial;
     try {
       final dir = _dir ??= await _resolveDir();
@@ -280,11 +285,21 @@ class DownloadStore extends ChangeNotifier {
     }
   }
 
+  /// [headers] is asked for at the moment the request goes out, not when the
+  /// tap happened: with 15-minute access tokens, chapter 20 of a bulk sweep
+  /// starts long after the token chapter 1 used has died. A 401 anyway (the
+  /// token expired between the check and the request) gets one
+  /// [onUnauthorized] — the api's single-flight refresh — and one retry.
+  ///
+  /// Once the server has answered 200 the file streams to the end on that one
+  /// response; the token is not checked again mid-body, so a download that
+  /// outlives its access token still completes.
   Future<OfflineItem> download({
     required Item item,
     required Series series,
     required Uri uri,
-    required Map<String, String> headers,
+    required Future<Map<String, String>> Function() headers,
+    Future<void> Function(String? usedAuthorization)? onUnauthorized,
   }) async {
     if (_items.containsKey(item.id)) return _items[item.id]!;
     if (_active.containsKey(item.id)) {
@@ -305,7 +320,7 @@ class DownloadStore extends ChangeNotifier {
     _cancelled.remove(item.id);
     notifyListeners();
 
-    final client = http.Client();
+    var client = _newClient();
     _clients[item.id] = client;
     IOSink? sink;
     File? partial;
@@ -314,8 +329,19 @@ class DownloadStore extends ChangeNotifier {
       final target = File('${dir.path}/${item.id}.mp3');
       partial = File('${target.path}.part');
 
-      final request = http.Request('GET', uri)..headers.addAll(headers);
-      final response = await client.send(request);
+      var sent = await headers();
+      var response = await client.send(http.Request('GET', uri)..headers.addAll(sent));
+      if (response.statusCode == 401 && onUnauthorized != null) {
+        // Drain and drop the refused response, refresh once, go again.
+        await response.stream.drain<void>();
+        if (_cancelled.contains(item.id)) throw const DownloadCancelled();
+        await onUnauthorized(sent['Authorization']);
+        client.close();
+        client = _newClient();
+        _clients[item.id] = client;
+        sent = await headers();
+        response = await client.send(http.Request('GET', uri)..headers.addAll(sent));
+      }
       if (response.statusCode != 200) {
         throw HttpException('Download failed (${response.statusCode})');
       }
@@ -441,7 +467,8 @@ class DownloadStore extends ChangeNotifier {
     required Series series,
     required List<Item> items,
     required Uri Function(int itemId) uriFor,
-    required Map<String, String> headers,
+    required Future<Map<String, String>> Function() headers,
+    Future<void> Function(String? usedAuthorization)? onUnauthorized,
   }) async {
     if (_bulkSeriesId != null) return;
     final todo = items.where((i) => !isDownloaded(i.id)).toList();
@@ -462,6 +489,7 @@ class DownloadStore extends ChangeNotifier {
             series: series,
             uri: uriFor(item.id),
             headers: headers,
+            onUnauthorized: onUnauthorized,
           );
           _bulkDone++;
         } on Object {

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'config.dart';
+import 'device_name.dart';
 import 'download_notifications.dart';
 import 'downloads.dart';
 import 'library_view.dart';
@@ -14,6 +15,7 @@ import 'notices.dart';
 import 'player.dart';
 import 'strings.dart';
 import 'telugu_titles.dart';
+import 'token_store.dart';
 
 enum Phase { booting, signedOut, signedIn }
 
@@ -23,10 +25,15 @@ enum Phase { booting, signedOut, signedIn }
 /// Deliberately a single `ChangeNotifier` rather than a dependency-injection
 /// graph — one app, one user, one queue. Screens rebuild from [AppScope].
 class AppState extends ChangeNotifier {
-  AppState() {
-    api = Api();
+  AppState({TokenStore? store, Api? api, Future<String> Function()? deviceName})
+    : store = store ?? SecureTokenStore(),
+      api = api ?? Api(),
+      _deviceName = deviceName ?? readDeviceName {
+    this.api
+      ..persistTokens = _persistPair
+      ..onSessionEnded = _sessionEnded;
     playback = PlaybackService(
-      api: api,
+      api: this.api,
       downloads: downloads,
       onSaveProgress: _saveProgress,
       onFinished: _finishItem,
@@ -42,14 +49,21 @@ class AppState extends ChangeNotifier {
 
   late final DownloadNotifier _downloadNotifier;
 
-  static const String _kToken = 'auth.token';
-  static const String _kUser = 'auth.user';
+  /// v1.8.9 kept the token and the account JSON here, in plain
+  /// SharedPreferences. Read once to carry the user over, then deleted.
+  static const String _kLegacyToken = 'auth.token';
+  static const String _kLegacyUser = 'auth.user';
   static const String _kTheme = 'pref.theme';
   static const String _kLang = 'pref.lang';
   static const String _kLibSort = 'pref.libsort';
   static const String _kQueue = 'queue.snapshot';
 
-  late final Api api;
+  final Api api;
+
+  /// Tokens and the cached account. Never SharedPreferences.
+  final TokenStore store;
+
+  final Future<String> Function() _deviceName;
   final DownloadStore downloads = DownloadStore();
   late final PlaybackService playback;
 
@@ -57,6 +71,11 @@ class AppState extends ChangeNotifier {
 
   Phase phase = Phase.booting;
   User? user;
+
+  /// Why this phone was signed out without being asked (strings.dart key),
+  /// shown once on the sign-in screen. Null after a deliberate sign-out.
+  String? signedOutReason;
+
   /// The single production host. Not settable: the app talks to one server.
   String get baseUrl => Config.apiBase;
   ThemeMode themeMode = ThemeMode.dark;
@@ -171,32 +190,30 @@ class AppState extends ChangeNotifier {
     lang = prefs.getString(_kLang) == 'te' ? Lang.te : Lang.en;
     librarySort = _sortFrom(prefs.getString(_kLibSort));
 
-    await downloads.load();
+    try {
+      await downloads.load();
+    } on Object {
+      // No storage directory (tests, a broken mount): the list stays empty and
+      // the app still opens.
+    }
 
-    final token = prefs.getString(_kToken);
-    final cachedUser = prefs.getString(_kUser);
-    if (token != null && token.isNotEmpty) {
-      api.token = token;
-      if (cachedUser != null && cachedUser.isNotEmpty) {
-        try {
-          user = User.fromJson(jsonDecodeMap(cachedUser));
-        } catch (_) {
-          user = null;
-        }
-      }
+    api.deviceName = await _deviceName();
+
+    if (await _restoreSession(prefs)) {
       phase = Phase.signedIn;
       notifyListeners();
       // A stale token must not look like a signed-in session for longer than
       // one round trip; but a cold-start network hiccup must not sign anyone out.
       try {
+        await _upgradeLegacy(prefs);
         user = await api.me();
         await persistUser();
         await loadLibrary();
       } on ApiException catch (e) {
         if (e.unauthorized) {
-          await signOut();
+          await signOut(reason: 'errSessionEnded');
         } else {
-          libraryError = e.friendly;
+          libraryError = e.friendlyIn(S(lang));
         }
       }
     } else {
@@ -205,9 +222,78 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Puts the stored session back into [api]. True if there is one.
+  Future<bool> _restoreSession(SharedPreferences prefs) async {
+    final access = await store.read(SecureKeys.access);
+    final refresh = await store.read(SecureKeys.refresh);
+    final expMs = int.tryParse(await store.read(SecureKeys.accessExp) ?? '');
+    if (access != null && access.isNotEmpty && refresh != null && refresh.isNotEmpty) {
+      api.restorePair(TokenPair(
+        access: access,
+        refresh: refresh,
+        accessExpiresAt: expMs == null || expMs == 0
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(expMs),
+      ));
+      user = _decodeUser(await store.read(SecureKeys.user));
+      return true;
+    }
+    final legacy = (access != null && access.isNotEmpty) ? access : prefs.getString(_kLegacyToken);
+    if (legacy == null || legacy.isEmpty) return false;
+    api.token = legacy;
+    user = _decodeUser(await store.read(SecureKeys.user) ?? prefs.getString(_kLegacyUser));
+    return true;
+  }
+
+  /// v1.8.9 → v1.9.0 with zero taps: swap the legacy 7-day token for an app2
+  /// pair, store the pair in secure storage, and only then delete the legacy
+  /// copy from SharedPreferences.
+  ///
+  /// Any failure except "that token is dead" leaves everything as it was: the
+  /// legacy token keeps working in memory and the next launch tries again.
+  /// Nobody is signed out for being offline on the day they update.
+  Future<void> _upgradeLegacy(SharedPreferences prefs) async {
+    final legacy = api.token;
+    if (legacy == null || !api.isLegacy) return;
+    try {
+      await api.upgradeLegacy(legacy);
+    } on ApiException catch (e) {
+      // 401: expired or revoked — v1.8.9 would have signed out here too, and
+      // the caller does exactly that.
+      if (e.unauthorized) rethrow;
+      return;
+    }
+    await persistUser();
+    await prefs.remove(_kLegacyToken);
+    await prefs.remove(_kLegacyUser);
+  }
+
+  /// Refresh order matters: the refresh token first, so a crash between writes
+  /// never leaves only the burnt one on disk.
+  Future<void> _persistPair(TokenPair pair) async {
+    final refresh = pair.refresh;
+    if (refresh != null) {
+      await store.write(SecureKeys.refresh, refresh);
+    } else {
+      await store.delete(SecureKeys.refresh);
+    }
+    await store.write(SecureKeys.access, pair.access);
+    await store.write(
+      SecureKeys.accessExp,
+      '${pair.accessExpiresAt?.millisecondsSinceEpoch ?? 0}',
+    );
+  }
+
+  /// The server refused the refresh token: signed out elsewhere, password
+  /// reset, or a copied token was replayed. Sign out cleanly and say so.
+  void _sessionEnded() {
+    if (phase != Phase.signedIn) return;
+    unawaited(signOut(reason: 'errSessionEnded'));
+  }
+
   Future<void> signIn({required String email, required String password}) async {
     final result = await api.login(email: email, password: password);
-    await _adopt(result.token, result.user);
+    await _adopt(result.user);
   }
 
   Future<void> register({
@@ -216,18 +302,82 @@ class AppState extends ChangeNotifier {
     required String password,
   }) async {
     final result = await api.register(name: name, email: email, password: password);
-    await _adopt(result.token, result.user);
+    await _adopt(result.user);
+    verifyCodeSent = true;
   }
 
-  Future<void> _adopt(String token, User signedInUser) async {
-    api.token = token;
+  /// The api has already persisted and adopted the token pair.
+  Future<void> _adopt(User signedInUser) async {
     user = signedInUser;
     phase = Phase.signedIn;
+    signedOutReason = null;
     libraryError = null;
-    await _prefs?.setString(_kToken, token);
+    _verifyGate = false;
+    verifyPromptShown = false;
+    verifyCodeSent = false;
     await persistUser();
     notifyListeners();
     await loadLibrary();
+    // Sign-in responses do not say whether the address is confirmed.
+    await refreshAccount();
+  }
+
+  // --------------------------------------------------------------- account
+
+  /// Set when the server answered `verify_email`, or `/auth/me` says the
+  /// address is unconfirmed. Never blocks playback by itself.
+  bool _verifyGate = false;
+
+  bool get needsVerification => user?.emailVerified == false || _verifyGate;
+
+  /// The verification screen opens by itself once per launch, not on every
+  /// rebuild; after "Later" the banner stays.
+  bool verifyPromptShown = false;
+
+  /// A code already went out this session (sign-up mails one; so does the
+  /// screen). Opening the screen again must not send another: each new code
+  /// voids the last, and the one in the mailbox would stop working.
+  bool verifyCodeSent = false;
+
+  /// Re-reads `/auth/me` (verification state, name, email). Quiet on failure.
+  Future<void> refreshAccount() async {
+    try {
+      user = await api.me();
+      await persistUser();
+      notifyListeners();
+    } on ApiException catch (e) {
+      _noteVerification(e);
+    }
+  }
+
+  void _noteVerification(ApiException e) {
+    if (!e.needsVerification || _verifyGate) return;
+    _verifyGate = true;
+    notifyListeners();
+  }
+
+  Future<void> markVerified() async {
+    _verifyGate = false;
+    user = user?.copyWith(emailVerified: true);
+    await persistUser();
+    notifyListeners();
+  }
+
+  /// Every phone, this one included.
+  Future<void> signOutEverywhere() async {
+    await api.logoutAll();
+    await signOut();
+  }
+
+  Future<void> changePassword({required String current, required String next}) async {
+    final freshLegacy = await api.changePassword(current: current, next: next);
+    if (freshLegacy != null && api.isLegacy) {
+      // Not upgraded yet (offline at first launch): keep the replacement where
+      // the upgrade will look for it.
+      api.token = freshLegacy;
+      final prefs = _prefs ??= await SharedPreferences.getInstance();
+      await prefs.setString(_kLegacyToken, freshLegacy);
+    }
   }
 
   /// Removes the account on the server, then clears the local session. Play
@@ -237,11 +387,17 @@ class AppState extends ChangeNotifier {
     await signOut();
   }
 
-  Future<void> signOut() async {
+  /// [reason] is a strings.dart key for the sign-in screen when the sign-out
+  /// was not the listener's own choice.
+  Future<void> signOut({String? reason}) async {
     await playback.stop();
-    api.token = null;
+    api.clearSession();
     user = null;
     phase = Phase.signedOut;
+    signedOutReason = reason;
+    _verifyGate = false;
+    verifyPromptShown = false;
+    verifyCodeSent = false;
     series = const [];
     resume = const [];
     continueRows = const [];
@@ -249,19 +405,31 @@ class AppState extends ChangeNotifier {
     requests = const [];
     _details.clear();
     _positions.clear();
-    await _prefs?.remove(_kToken);
-    await _prefs?.remove(_kUser);
+    for (final k in SecureKeys.all) {
+      await store.delete(k);
+    }
+    final prefs = _prefs ??= await SharedPreferences.getInstance();
+    await prefs.remove(_kLegacyToken);
+    await prefs.remove(_kLegacyUser);
     notifyListeners();
   }
 
+  /// The account JSON goes to secure storage (it holds the email), encoded with
+  /// jsonEncode — a name with a quote or a backslash broke the old hand-built
+  /// string.
   Future<void> persistUser() async {
     final u = user;
     if (u == null) return;
-    await _prefs?.setString(
-      _kUser,
-      '{"id":${u.id},"name":"${u.name.replaceAll('"', r'\"')}",'
-      '"email":"${u.email.replaceAll('"', r'\"')}","is_admin":${u.isAdmin}}',
-    );
+    await store.write(SecureKeys.user, jsonEncode(u.toJson()));
+  }
+
+  static User? _decodeUser(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return User.fromJson(jsonDecodeMap(raw));
+    } on Object {
+      return null;
+    }
   }
 
   // ---------------------------------------------------------------- library
@@ -290,10 +458,11 @@ class AppState extends ChangeNotifier {
       }
     } on ApiException catch (e) {
       if (e.unauthorized) {
-        await signOut();
+        await signOut(reason: 'errSessionEnded');
         return;
       }
-      libraryError = e.friendly;
+      _noteVerification(e);
+      libraryError = e.friendlyIn(S(lang));
     } finally {
       loadingLibrary = false;
       notifyListeners();
