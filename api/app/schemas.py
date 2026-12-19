@@ -15,21 +15,113 @@ class UserOut(BaseModel):
     created_at: datetime
 
 
+class AccountOut(UserOut):
+    """/auth/me: UserOut plus identity state (additive keys; old clients ignore them)."""
+
+    email_verified: bool
+    approved: bool
+    admin_2fa: bool
+
+
+# Opt-in marker for clients that understand refresh tokens. Anything else (or
+# nothing — the installed v1.8.9 app) gets today's 7-day token and nothing more.
+def _client():
+    return Field(default=None, max_length=20)
+
+
+def _device():
+    return Field(default=None, max_length=100)
+
+
+def _turnstile():
+    return Field(default=None, alias="cf-turnstile-response", max_length=2048)
+
+
 class RegisterIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
     name: str = Field(min_length=1, max_length=120)
     email: EmailStr
-    password: str = Field(min_length=8, max_length=256)
+    password: str = Field(min_length=8, max_length=128)
+    client: str | None = _client()
+    device_name: str | None = _device()
+    turnstile: str | None = _turnstile()
 
 
 class LoginIn(BaseModel):
     email: EmailStr
     # No minimum here: accounts created before the length rule must still sign in.
     password: str = Field(max_length=256)
+    client: str | None = _client()
+    device_name: str | None = _device()
 
 
 class AuthResponse(BaseModel):
     access_token: str
     user: UserOut
+    # Only for app2 clients; routes drop None fields so old clients see no new keys.
+    refresh_token: str | None = None
+    expires_in: int | None = None
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str = Field(min_length=10, max_length=200)
+
+
+class TokenPair(BaseModel):
+    access_token: str
+    refresh_token: str
+    expires_in: int
+    token_type: str = "bearer"
+
+
+class EmailIn(BaseModel):
+    email: EmailStr
+
+
+class VerifyConfirmIn(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=1, max_length=12)
+
+
+class ResetRequestIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    email: EmailStr
+    turnstile: str | None = _turnstile()
+
+
+class ResetConfirmIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+    # Length is checked by app.passwords so the error is a readable sentence.
+    new_password: str = Field(max_length=256)
+
+
+class PasswordChangeIn(BaseModel):
+    current: str = Field(max_length=256)
+    new: str = Field(max_length=256)
+
+
+class EmailChangeIn(BaseModel):
+    password: str = Field(max_length=256)
+    new_email: EmailStr
+
+
+class SessionOut(BaseModel):
+    id: str
+    device_name: str
+    created_at: datetime
+    last_used_at: datetime
+    current: bool
+
+
+SignupMode = Literal["open", "approval", "closed"]
+
+
+class SignupSettingIn(BaseModel):
+    mode: SignupMode
+
+
+class OtpIn(BaseModel):
+    code: str = Field(min_length=6, max_length=8)
 
 
 class BookOut(BaseModel):

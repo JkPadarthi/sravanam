@@ -9,7 +9,10 @@ from conftest import all_routes, bearer
 
 PUBLIC = {
     ("GET", "/health"), ("GET", "/"),
-    ("POST", "/auth/register"), ("POST", "/auth/login"),
+    ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/auth/refresh"),
+    ("POST", "/auth/verify/request"), ("POST", "/auth/verify/confirm"),
+    ("POST", "/auth/reset/request"), ("POST", "/auth/reset/confirm"),
+    ("GET", "/reset"), ("GET", "/reset.js"), ("GET", "/.well-known/assetlinks.json"),
     ("GET", "/catalog/series"), ("GET", "/catalog/series/{series_id}"),
     ("GET", "/catalog/books"), ("GET", "/catalog/books/{book_id}"),
     ("GET", "/catalog/items/{item_id}"),
@@ -22,6 +25,10 @@ PUBLIC = {
 }
 USER = {
     ("GET", "/auth/me"): None, ("DELETE", "/auth/me"): None,
+    ("GET", "/auth/sessions"): None, ("DELETE", "/auth/sessions/{session_id}"): None,
+    ("POST", "/auth/logout-all"): None,
+    ("POST", "/auth/password"): {"current": "x", "new": "long enough pw 2"},
+    ("POST", "/auth/email"): {"password": "x", "new_email": "n@example.org"},
     ("GET", "/progress"): None, ("GET", "/progress/continue"): None,
     ("PUT", "/progress/{item_id}"): {"position_s": 1},
     ("DELETE", "/progress/{item_id}"): None,
@@ -34,6 +41,10 @@ ADMIN = {
     ("GET", "/admin/summary"): None, ("GET", "/admin/requests"): None,
     ("PATCH", "/admin/requests/{rid}"): {"status": "accepted"},
     ("POST", "/admin/ingest"): None,
+    ("GET", "/admin/users"): None, ("POST", "/admin/users/{uid}/approve"): None,
+    ("GET", "/admin/settings/signup"): None, ("PUT", "/admin/settings/signup"): {"mode": "open"},
+    ("POST", "/admin/2fa/setup"): None, ("POST", "/admin/2fa/enable"): {"code": "000000"},
+    ("POST", "/admin/2fa/step-up"): {"code": "000000"},
 }
 PROTECTED = {**USER, **MEDIA, **ADMIN}
 
@@ -43,7 +54,8 @@ def _routes() -> set[tuple[str, str]]:
 
 
 def _url(path: str) -> str:
-    return path.replace("{item_id}", "1").replace("{rid}", "1")
+    return (path.replace("{item_id}", "1").replace("{rid}", "1").replace("{uid}", "1")
+            .replace("{session_id}", "0" * 32))
 
 
 def test_every_route_is_classified():

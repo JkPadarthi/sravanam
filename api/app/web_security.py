@@ -38,14 +38,20 @@ class TrustedProxyMiddleware:
         if scope["type"] in ("http", "websocket"):
             peer = scope.get("client")
             if peer and _trusted(peer[0]):
-                real = _header(scope, b"cf-connecting-ip")
+                raw = _header(scope, b"cf-connecting-ip")
+                real = raw
                 try:
                     ipaddress.ip_address(real or "")
                 except ValueError:
                     real = None
                 proto = (_header(scope, b"x-forwarded-proto") or "").lower()
-                if real or proto in ("http", "https"):
+                if raw is not None or proto in ("http", "https"):
                     scope = dict(scope)
+                    # Came in through the Cloudflare tunnel (the header is set by
+                    # Cloudflare and only believed from a trusted peer). Used by
+                    # ADMIN_TUNNEL_BLOCK.
+                    if raw is not None:
+                        scope["sravanam.via_tunnel"] = True
                     if real:
                         scope["client"] = (real, 0)
                     if proto in ("http", "https"):

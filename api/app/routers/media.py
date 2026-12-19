@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app import models
 from app.config import settings
 from app.db import get_db
-from app.deps import get_current_user, get_user_media
+from app.deps import get_user_media, get_verified_user
 from app.security import sign_media
 
 router = APIRouter(prefix="/media", tags=["media"])
@@ -37,7 +37,7 @@ def _resolve(item: models.Item) -> Path:
 @router.get("/{item_id}/url")
 def signed_urls(
     item_id: int,
-    user: models.User = Depends(get_current_user),
+    user: models.User = Depends(get_verified_user),
     db: Session = Depends(get_db),
 ):
     """Short-lived, per-item links for clients that cannot send headers (<audio>)."""

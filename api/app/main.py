@@ -8,19 +8,31 @@ from fastapi.staticfiles import StaticFiles
 
 from app import models  # noqa: F401
 from app.config import settings
+from app.errors import ApiError, api_error_handler
 from app.routers import (
     admin,
     apk,
     auth,
     catalog,
     legal,
+    links,
     media,
     progress,
     request as requests_router,
 )
 from app.web_security import SecurityHeadersMiddleware, TrustedProxyMiddleware
 
-app = FastAPI(title=settings.app_name, version="0.2.0")
+# The API map is not published unless asked for (ENABLE_DOCS=true): it is a free
+# reconnaissance aid and none of our clients read it.
+_docs = settings.enable_docs
+app = FastAPI(
+    title=settings.app_name,
+    version="0.3.0",
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
+)
+app.add_exception_handler(ApiError, api_error_handler)
 
 if settings.cors_origins:
     app.add_middleware(
@@ -79,6 +91,8 @@ app.include_router(admin.router)
 app.include_router(legal.router)
 # The APK itself, so installing never depends on a Telegram link.
 app.include_router(apk.router)
+# Reset-link landing page and the App Links statement.
+app.include_router(links.router)
 
 # Browser web player (single-page app) served from the same port.
 # Mounted LAST so /auth, /catalog, /media, /docs etc. keep winning.
