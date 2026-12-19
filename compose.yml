@@ -42,8 +42,13 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+    # Not 0.0.0.0: with docker's userland proxy every LAN/tailnet client would reach
+    # the app as the bridge gateway (a TRUSTED_PROXIES address) and could spoof
+    # CF-Connecting-IP past the rate limits. 127.0.0.1 = via's health gate;
+    # 172.17.0.1 = the cloudflared tunnel origin (http://172.17.0.1:8110).
     ports:
-      - "8110:8110"
+      - "127.0.0.1:8110:8110"
+      - "172.17.0.1:8110:8110"
     networks: [sravanam]
 
 networks:
