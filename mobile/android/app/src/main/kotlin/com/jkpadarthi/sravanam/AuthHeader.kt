@@ -21,6 +21,7 @@ import androidx.media3.datasource.ResolvingDataSource
  * the next few signed links (valid for hours), so they keep playing even when
  * the Flutter engine is gone (app swiped away) and nothing can refresh tokens.
  */
+@androidx.media3.common.util.UnstableApi
 object AuthHeader {
     @Volatile
     var value: String? = null

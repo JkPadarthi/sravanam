@@ -175,7 +175,7 @@ class Api {
       _tokenListeners.remove(listener);
 
   void _setAccess(String? value) {
-    if (_accessValue == value) return);
+    if (_accessValue == value) return;
     _accessValue = value;
     for (final l in List.of(_tokenListeners)) {
       l(value);

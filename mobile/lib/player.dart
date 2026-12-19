@@ -106,8 +106,9 @@ class PlaybackService extends ChangeNotifier {
     }
   }
 
-  static bool _isAuthFailure(String error) =>
-      error.contains('HTTP 401') || error.contains('HTTP 403');
+  /// Only a 401 is a token problem. A 403 (Cloudflare challenge, the
+  /// verification gate) would not be cured by a refresh.
+  static bool _isAuthFailure(String error) => error.contains('HTTP 401');
 
   Future<void> _recoverFromAuthFailure() async {
     final now = DateTime.now();

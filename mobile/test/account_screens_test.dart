@@ -148,6 +148,9 @@ void main() {
   });
 
   testWidgets('account: this phone marked, another phone signed out after confirming', (tester) async {
+    // Tall enough that the lazy list builds every row.
+    await tester.binding.setSurfaceSize(const Size(800, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final rec = Recorder();
     final state = await _pump(tester, rec, const AccountScreen());
 

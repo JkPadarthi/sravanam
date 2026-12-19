@@ -33,7 +33,7 @@ class AppState extends ChangeNotifier {
       ..persistTokens = _persistPair
       ..onSessionEnded = _sessionEnded;
     playback = PlaybackService(
-      api: api,
+      api: this.api,
       downloads: downloads,
       onSaveProgress: _saveProgress,
       onFinished: _finishItem,
@@ -75,6 +75,7 @@ class AppState extends ChangeNotifier {
   /// Why this phone was signed out without being asked (strings.dart key),
   /// shown once on the sign-in screen. Null after a deliberate sign-out.
   String? signedOutReason;
+
   /// The single production host. Not settable: the app talks to one server.
   String get baseUrl => Config.apiBase;
   ThemeMode themeMode = ThemeMode.dark;
