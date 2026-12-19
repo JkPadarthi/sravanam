@@ -9,7 +9,7 @@ import '../strings.dart';
 import '../theme.dart';
 import 'auth_widgets.dart';
 
-/// ONE screen: "We sent a 6-digit code to <email>", one big numeric field,
+/// ONE screen: "We sent a 6-digit code to `email`", one big numeric field,
 /// "Send again" after 60 s. Playback is not blocked by this screen — "Later"
 /// always works; only the server can gate content.
 class VerifyEmailScreen extends StatefulWidget {
