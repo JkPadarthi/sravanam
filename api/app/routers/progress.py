@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.db import get_db
-from app.deps import get_current_user
+from app.deps import get_verified_user
 
 router = APIRouter(prefix="/progress", tags=["progress"])
 
@@ -23,7 +23,7 @@ def _reached_end(duration_s: float, position_s: float) -> bool:
 
 @router.get("", response_model=list[schemas.ProgressOut])
 def get_all(
-    user: models.User = Depends(get_current_user),
+    user: models.User = Depends(get_verified_user),
     db: Session = Depends(get_db),
 ):
     """Resume positions, most recently listened first, with the item embedded so a
@@ -51,7 +51,7 @@ def get_all(
 
 @router.get("/continue", response_model=list[schemas.ProgressOut])
 def continue_listening(
-    user: models.User = Depends(get_current_user),
+    user: models.User = Depends(get_verified_user),
     db: Session = Depends(get_db),
 ):
     """"What do I play next?" — not "what did I leave unfinished?".
@@ -174,7 +174,7 @@ def _next_to_hear(
 def set_progress(
     item_id: int,
     body: schemas.ProgressIn,
-    user: models.User = Depends(get_current_user),
+    user: models.User = Depends(get_verified_user),
     db: Session = Depends(get_db),
 ):
     item = db.get(models.Item, item_id)
@@ -217,7 +217,7 @@ def set_progress(
 @router.delete("/{item_id}")
 def clear_progress(
     item_id: int,
-    user: models.User = Depends(get_current_user),
+    user: models.User = Depends(get_verified_user),
     db: Session = Depends(get_db),
 ):
     """Forget a position entirely. Finishing no longer deletes — it sets the flag —

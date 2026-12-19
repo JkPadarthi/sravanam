@@ -25,6 +25,8 @@ os.environ.update(
     CACHE_DIR=str(_TMP / "cache"),
     WEB_ROOT=str(API.parent / "web"),
     TRUSTED_PROXIES='["10.99.0.0/16"]',
+    PUBLIC_BASE_URL="https://sravanam.test",
+    MAIL_BACKEND="console",
 )
 (_TMP / "media").mkdir()
 (_TMP / "apk").mkdir()
@@ -35,7 +37,7 @@ from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from app import models  # noqa: E402
+from app import mailer, models, passwords  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.security import create_access_token, hash_password  # noqa: E402
@@ -74,6 +76,25 @@ def _wipe():
     names = ", ".join(t.name for t in Base.metadata.sorted_tables)
     with engine.begin() as c:
         c.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+
+
+# Range bodies returned by the mocked HIBP call, keyed by SHA-1 prefix; anything
+# not listed is "not breached". Tests add entries; nothing ever goes to the network.
+HIBP_RANGES: dict[str, str] = {}
+REAL_RESEND = mailer._resend  # the un-patched transport, for the one test that fakes httpx
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    HIBP_RANGES.clear()
+    mailer.OUTBOX.clear()
+    monkeypatch.setattr(passwords, "_fetch_range", lambda prefix: HIBP_RANGES.get(prefix, ""))
+
+    def _refuse(*a, **k):
+        raise AssertionError("tests must not touch the network")
+
+    monkeypatch.setattr("app.turnstile._siteverify", _refuse)
+    monkeypatch.setattr("app.mailer._resend", _refuse)
 
 
 _ips = itertools.count(1)

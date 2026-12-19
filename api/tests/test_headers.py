@@ -14,7 +14,7 @@ COMMON = {
     "referrer-policy": "no-referrer",
     "x-frame-options": "DENY",
 }
-PATHS = ["/health", "/auth/me", "/", "/app", "/privacy", "/delete-account",
+PATHS = ["/health", "/auth/me", "/", "/app", "/privacy", "/delete-account", "/reset", "/reset.js",
          "/catalog/series", "/style.css", "/app.js", "/nope", "/app/release"]
 
 
@@ -90,6 +90,36 @@ def test_web_client_fits_the_csp():
     assert not re.search(r"@import|url\((?!/|data:)", css)
 
 
-def test_docs_get_their_own_csp(client):
-    csp = client.get("/docs").headers["content-security-policy"]
-    assert "https://cdn.jsdelivr.net" in csp and "frame-ancestors 'none'" in csp
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"])
+def test_docs_are_off_by_default(client, path):
+    assert client.get(path).status_code == 404
+
+
+def test_docs_when_enabled_get_their_own_csp():
+    """ENABLE_DOCS is read when the app is built, so check it in a fresh process."""
+    import os
+    import subprocess
+    import sys
+
+    code = (
+        "from fastapi.testclient import TestClient\n"
+        "from app.main import app\n"
+        "c = TestClient(app)\n"
+        "assert c.get('/openapi.json').status_code == 200\n"
+        "r = c.get('/docs'); assert r.status_code == 200\n"
+        "print(r.headers['content-security-policy'])\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], cwd=API, check=True, capture_output=True,
+                         text=True, env={**os.environ, "ENABLE_DOCS": "true"}).stdout
+    assert "https://cdn.jsdelivr.net" in out and "frame-ancestors 'none'" in out
+
+
+def test_reset_page_fits_the_csp(client):
+    r = client.get("/reset")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert _inline_scripts(r.text) == []
+    assert not re.search(r"\son[a-z]+\s*=", r.text)
+    assert '<script src="/reset.js">' in r.text
+    js = client.get("/reset.js")
+    assert js.status_code == 200 and js.headers["content-type"].startswith("text/javascript")
+    assert not re.search(r"https?://|\beval\(|new Function\(", js.text)
