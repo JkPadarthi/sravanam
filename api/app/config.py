@@ -41,6 +41,67 @@ class Settings(BaseSettings):
     rl_login_ip_window_s: int = 60
     rl_register_ip: int = 3
     rl_register_ip_window_s: int = 60 * 60
+    rl_refresh_ip: int = 60
+    rl_refresh_ip_window_s: int = 60
+    rl_verify_request_ip: int = 10
+    rl_verify_request_email: int = 5
+    rl_verify_request_window_s: int = 60 * 60
+    rl_verify_confirm_ip: int = 20
+    rl_verify_confirm_window_s: int = 10 * 60
+    rl_reset_request_ip: int = 5
+    rl_reset_request_email: int = 3
+    rl_reset_request_window_s: int = 60 * 60
+    rl_reset_confirm_ip: int = 10
+    rl_reset_confirm_window_s: int = 60 * 60
+    # Password / email change, per account: a stolen access token alone must not
+    # become an unlimited oracle for the current password.
+    rl_account_user: int = 10
+    rl_account_user_window_s: int = 60 * 60
+    rl_page_ip: int = 60
+    rl_page_ip_window_s: int = 60
+    rl_admin_otp_fail: int = 5
+    rl_admin_otp_fail_window_s: int = 5 * 60
+
+    # ---- identity (DESIGN §18.3) ------------------------------------------------
+    # Public origin used in mailed links. Never derived from the Host header (that
+    # is how reset links get poisoned).
+    public_base_url: str = ""
+    # Keys every stored token/code HMAC. Empty = derived from JWT_SECRET.
+    token_hash_key: str = ""
+    # Mail: console (logs a redacted line, keeps an in-memory outbox) or resend.
+    mail_backend: str = "console"
+    resend_api_key: str = ""
+    mail_from: str = ""
+    # Off by default so nobody is locked out at deploy; existing users are verified
+    # by the migration anyway.
+    require_email_verification: bool = False
+    verify_code_ttl_minutes: int = 10
+    verify_code_max_attempts: int = 5
+    hibp_enabled: bool = True
+    hibp_timeout_s: float = 2.0
+    # Opt-in clients ("client": "app2" / X-Client: app2) get short access tokens
+    # plus a rotating refresh token. Old clients keep JWT_EXPIRE_MINUTES.
+    access_token_minutes: int = 15
+    refresh_token_days: int = 90
+    reset_token_minutes: int = 60
+    # App Links: /.well-known/assetlinks.json (empty fingerprint list -> 404).
+    android_package: str = "com.jkpadarthi.sravanam"
+    android_cert_sha256: str = ""  # comma-separated "AA:BB:..." fingerprints
+    # Cloudflare Turnstile on register / reset request; unset = not checked.
+    turnstile_secret: str = ""
+    # Admin hardening.
+    admin_tunnel_block: bool = False
+    admin_require_2fa: bool = False
+    admin_stepup_minutes: int = 10
+    # Swagger / ReDoc / openapi.json.
+    enable_docs: bool = False
+
+    @field_validator("mail_backend")
+    @classmethod
+    def _known_backend(cls, v: str) -> str:
+        if v not in ("console", "resend"):
+            raise ValueError("MAIL_BACKEND must be console or resend")
+        return v
 
     @field_validator("jwt_algorithm")
     @classmethod
