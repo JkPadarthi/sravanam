@@ -13,11 +13,7 @@ import 'auth_widgets.dart';
 /// "Send again" after 60 s. Playback is not blocked by this screen — "Later"
 /// always works; only the server can gate content.
 class VerifyEmailScreen extends StatefulWidget {
-  const VerifyEmailScreen({super.key, this.sendOnOpen = true});
-
-  /// A new account already got its code with the sign-up; anyone else (an
-  /// older account, a changed address) gets one when the screen opens.
-  final bool sendOnOpen;
+  const VerifyEmailScreen({super.key});
 
   static const Duration cooldown = Duration(seconds: 60);
 
@@ -37,9 +33,11 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
   void initState() {
     super.initState();
     _startCooldown();
-    if (widget.sendOnOpen) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _send(quiet: true));
-    }
+    // A new account already got its code with the sign-up; anyone else (an
+    // older account, a changed address) gets one when the screen first opens.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !AppScope.read(context).verifyCodeSent) _send(quiet: true);
+    });
   }
 
   @override
@@ -75,6 +73,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     if (email.isEmpty) return;
     try {
       await state.api.requestVerificationCode(email);
+      state.verifyCodeSent = true;
       setStateIfMounted(() {
         if (!quiet) _info = s('verifyResent');
         _startCooldown();

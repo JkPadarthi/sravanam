@@ -303,6 +303,7 @@ class AppState extends ChangeNotifier {
   }) async {
     final result = await api.register(name: name, email: email, password: password);
     await _adopt(result.user);
+    verifyCodeSent = true;
   }
 
   /// The api has already persisted and adopted the token pair.
@@ -313,6 +314,7 @@ class AppState extends ChangeNotifier {
     libraryError = null;
     _verifyGate = false;
     verifyPromptShown = false;
+    verifyCodeSent = false;
     await persistUser();
     notifyListeners();
     await loadLibrary();
@@ -331,6 +333,11 @@ class AppState extends ChangeNotifier {
   /// The verification screen opens by itself once per launch, not on every
   /// rebuild; after "Later" the banner stays.
   bool verifyPromptShown = false;
+
+  /// A code already went out this session (sign-up mails one; so does the
+  /// screen). Opening the screen again must not send another: each new code
+  /// voids the last, and the one in the mailbox would stop working.
+  bool verifyCodeSent = false;
 
   /// Re-reads `/auth/me` (verification state, name, email). Quiet on failure.
   Future<void> refreshAccount() async {
@@ -390,6 +397,7 @@ class AppState extends ChangeNotifier {
     signedOutReason = reason;
     _verifyGate = false;
     verifyPromptShown = false;
+    verifyCodeSent = false;
     series = const [];
     resume = const [];
     continueRows = const [];

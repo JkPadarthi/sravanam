@@ -135,6 +135,29 @@ void main() {
     await _teardown(tester, state);
   });
 
+  testWidgets('verify email: right after sign-up it does not send a second code', (tester) async {
+    final rec = Recorder();
+    SharedPreferences.setMockInitialValues({});
+    // _pump builds a fresh state; mark the sign-up code as sent before the
+    // screen's first frame by opening it from a state that already has it.
+    final state = await _pump(tester, rec, const SizedBox());
+    state.verifyCodeSent = true;
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => AppScope(
+        state: state,
+        child: StringsProvider(lang: Lang.en, child: child!),
+      ),
+      home: const VerifyEmailScreen(),
+    ));
+    await tester.pump();
+    await tester.pump();
+
+    expect(rec.calls.where((c) => c == 'POST /auth/verify/request'), isEmpty,
+        reason: 'a new code would void the one already in the mailbox');
+    expect(find.text('Send again in 60 s'), findsOneWidget);
+    await _teardown(tester, state);
+  });
+
   testWidgets('verify email: a wrong code says so in plain words', (tester) async {
     final rec = Recorder()..confirmStatus = 400;
     final state = await _pump(tester, rec, const VerifyEmailScreen());
