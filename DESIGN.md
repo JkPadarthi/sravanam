@@ -1,7 +1,8 @@
 # Sravanam — Design Doc
 
 **Status:** Draft v0.1 — original pre-build design. Backend and web client now exist (see `README.md`);
-later decisions are recorded in `docs/ARCHITECTURE.md`.
+later decisions are recorded in `docs/ARCHITECTURE.md`. **§18 (2026-12-19) is the current plan to
+take Sravanam public as a proper app** and supersedes §13–§14 and §17 where they disagree.
 **Host:** a Raspberry Pi 4 homelab server (ARM64)
 **Working name:** *Sravanam* (శ్రవణం — "the act of attentive listening")
 
@@ -326,3 +327,153 @@ This is the emotional centre of the product: it makes the library feel *theirs*.
 3. Stand up Postgres + FastAPI skeleton with `/health` and migrations.
 4. Ingest the existing 12 GB pravachanam tree into the catalogue tables.
 5. Flutter shell: connect → browse → play. Then offline. Then billing. Then requests.
+
+---
+
+## 18. The plan (2026-12-19) — private, word-of-mouth, built to a flagship standard
+
+**What Sravanam is (owner, 2026-12-19):** a **private** app. Never advertised, never listed in any
+store, never public. It spreads only by word of mouth and family. It is still built
+to the standard of a product a large company would ship — **this is a matter of prestige** — on two
+axes that do not trade against each other:
+
+- **Security at an MNC bar:** measured against OWASP ASVS Level 2 (web/API) and OWASP MASVS
+  (mobile), with a written threat model, not vibes.
+- **Ease of use so simple a child could use it:** a grandparent goes from install to hearing the
+  discourse in three short screens, and never has to sign in again on that phone.
+
+Superseded and rejected: Google Play (decided against 2026-12-19), "family-only shortcuts". Private does **not** mean lower standards; it means a smaller attack surface we can
+make very hard.
+
+### 18.1 Verified state on 2026-12-19 (checked, not remembered)
+
+| Area | State | Evidence |
+|---|---|---|
+| App | v1.8.9 (build 36), sideloaded from `/app` | `mobile/pubspec.yaml`; `api/app/routers/apk.py` |
+| Prod process | 2 uvicorn workers, no `--reload`, restart `unless-stopped` | `docker inspect sravanam-api-1` on abhi |
+| DB backup | **None.** abhi's nightly `~/backups/<date>/` and the per-app timers cover other apps, not Sravanam's Postgres | `ls ~/backups/2026-12-19`, `systemctl list-timers` |
+| Email | Sravanam sends **no** mail. `98487840.xyz` has no MX/SPF/DMARC | `api/` grep; `dig` |
+| Rate limiting | None on login/register | `api/app` grep |
+| Media auth | Header works; `?token=` query param still accepted | `api/app/deps.py` |
+| Release signing | `key.properties`-based release config exists in Gradle; whether a real upload key has been generated is **unconfirmed** (build host unreachable during the check) | `mobile/android/app/build.gradle.kts` |
+| Play prerequisites | In-app account deletion, `/delete-account`, `/privacy` all done | `api/app/routers/legal.py` |
+
+### 18.2 Standing decisions and constraints
+
+1. **Self sign-up, for now (owner, 2026-12-19).** A visible "Create account" button; anyone who
+   has the app can register. Because sign-up is open, it is hardened like a public one: email
+   verification before any listening, Cloudflare Turnstile (free, invisible challenge) on the form,
+   per-IP and per-email rate limits, disposable-email domains refused, and an admin switch to turn
+   self sign-up off (or to "new accounts wait for approval") instantly if abuse ever appears.
+2. **Distribution: self-hosted, private.** The APK is shared by word of mouth; `/app` is not
+   advertised or linked anywhere public. In-app updater as
+   permanent infrastructure (Phase 3).
+3. **Content rights.** Private, unadvertised, word-of-mouth distribution is the posture with the
+   least exposure. Still: credit every speaker and link their official channel; keep a removal
+   contact; never charge for content.
+4. **Android developer verification (external, dated).** Google is extending developer
+   verification to apps installed outside Play: four countries from 2026-09-30, globally in 2027,
+   **India date not announced** (developer.android.com/developer-verification). Register as a
+   verified developer and bind our signing key before it reaches India; re-check quarterly.
+5. **Domain.** Now a `98487840.xyz` subdomain; a dedicated domain later. Base URL, reset-link URL and
+   updater manifest URL are configuration, never hard-coded; the old host keeps serving the
+   manifest + redirects after any move.
+
+### 18.3 Identity: email + password, done properly (DECIDED 2026-12-19)
+
+Owner chose passwords with email reset over a passwordless invite model. The bar for it:
+
+- **Sign-up:** name, email, password → 6-digit code by email → verified → listening. One screen
+  per step, Telugu first, show/hide password toggle, no "password rules" puzzle: minimum 8
+  characters, checked against known-breached passwords (HIBP k-anonymity range API, nothing but a
+  5-char hash prefix leaves the server) — that check replaces composition rules (NIST 800-63B).
+- **Storage:** Argon2id (already in use), per-user salt, parameters reviewed yearly.
+- **Login:** rate-limited per IP and per account; progressive delay after failures; generic error
+  ("email or password is wrong") so accounts cannot be enumerated; new-device login emails a
+  notice ("New sign-in on Redmi Note 12 — not you? Tap here").
+- **Staying signed in:** login once per phone. 15-minute access token + refresh token stored in
+  Android Keystore-backed storage, rotated on every use, **reuse detection** (a replayed refresh
+  token revokes that device's session family). Optional hardening: bind the refresh token to a
+  Keystore device key so a copied token is useless on another phone.
+- **Reset:** "Forgot password" → email link (single-use, hashed at rest, 60 min) → opens the app
+  via App Link, web page fallback → new password → **all other sessions revoked**. Identical
+  response whether or not the email exists.
+- **Account page:** change password (needs current), change email (needs password, re-verifies
+  the new address), list of signed-in phones with "sign out", "sign out everywhere", delete account
+  (already built).
+- **Admin (Bunny):** separate role, TOTP or passkey 2FA mandatory, admin API reachable only over
+  the tailnet, every admin action in an append-only audit log; admin can disable an account or
+  issue a support reset link.
+- **Email:** Resend on a sender subdomain with DKIM + SPF + DMARC; bounce webhook; Telugu/English
+  templates. Sign-up codes and reset links are the only mail the app ever sends.
+
+### 18.4 Security baseline (the MNC bar, concretely)
+
+| Layer | Control |
+|---|---|
+| Threat model | Written STRIDE model in `docs/THREAT_MODEL.md`; reviewed whenever a surface changes |
+| Edge | Cloudflare only (no open ports); WAF rules; rate limits on sign-up/login/reset/media; bot fight mode |
+| Transport | TLS 1.2+ end to end; HSTS; Android network-security-config: cleartext disabled, user CAs not trusted. *No certificate pinning* to Cloudflare's rotating leaf (it bricks apps); pin nothing or pin a backup set only with a remote kill-switch |
+| AuthN | Email-verified accounts, Argon2id, breached-password check, Turnstile on sign-up (§18.3); 15-min access tokens; refresh rotation with reuse detection (a replayed refresh revokes that device's sessions) |
+| AuthZ | Every endpoint deny-by-default; object-level checks (user can only read *their* progress); tests that assert 403 for cross-user access |
+| Media | Short-lived signed URLs only; no tokens in URLs; no directory listing; per-user rate caps |
+| Data at rest | Postgres on encrypted volume; backups encrypted (age) before leaving the host; PII minimised (name + optional email only) |
+| On device | Tokens in Android Keystore / EncryptedSharedPreferences; downloads in app-private storage; `allowBackup=false`; screenshots allowed (audio app), no secrets in logs |
+| Supply chain | Pinned dependencies; `pip-audit` + `flutter pub outdated`/OSV scan in CI; Renovate/Dependabot; reproducible signed release builds |
+| Release integrity | One release key, encrypted, two backups (one off-site); updater verifies sha256 **and** signer before install |
+| Secrets | Server `.env` 600, never in git or logs; rotation runbook |
+| Monitoring | Uptime + error alerts to Telegram; auth-failure and sign-up-abuse alerts; audit log for admin actions |
+| Verification | Automated security tests in CI; a full security review (hermes-security scan) before the app is shared beyond the current 4, and after each phase |
+| Recovery | Rehearsed DB restore; documented "phone lost", "key compromised", "server lost" runbooks |
+
+### 18.5 Ease-of-use bar ("a child could use it")
+
+Design rules every screen must pass:
+- **One obvious action per screen.** Home is a single large **"Continue listening"** card with the
+  cover and one play button; the library is one tap away, never in the way.
+- **No typing** after first sign-in. No search needed to resume, no settings needed.
+- **Telugu first**, English optional; large type by default (scales to 200 %); 48 dp+ touch
+  targets; high contrast; icons always paired with words.
+- **Nothing scary:** every error is one sentence in plain Telugu with one button ("Try again",
+  "Ask Bunny"). Offline is a normal state, not an error — downloaded chapters just play.
+- **Auto-everything:** resumes exactly where you stopped (across phones), auto-downloads the next
+  chapter on Wi-Fi, updates itself (Phase 3), remembers speed and sleep timer.
+- **Lock-screen and headset controls** work; a phone call pauses and resumes.
+- **Usability test, not opinion:** before each release, two family members over 60 complete
+  three tasks (start listening, resume after a day, find a new series) unaided; any hesitation is a
+  bug.
+
+### 18.6 Phases (each ends with done-criteria; nothing starts before its phase)
+
+**Phase 1 — Foundations.** Encrypted nightly DB backups + off-host copy + one rehearsed restore;
+rate limits; remove `?token=` media path (signed URLs); alerts; threat model written.
+*Done:* restore proven; 429s under test; no token in any logged URL; THREAT_MODEL.md reviewed.
+
+**Phase 2 — Identity (§18.3).** Mail setup; email-verified sign-up with Turnstile + breached-password
+check; rotating refresh tokens with reuse detection; reset by link; account page (devices, sign out
+everywhere, change email/password); admin 2FA + tailnet-only admin + audit log; sign-up kill-switch.
+Existing 4 accounts are marked verified (never locked out).
+*Done:* a replayed refresh token kills the session family; a reset signs out every other phone;
+cross-user tests all 403; enumeration tests show identical responses; real mails pass DMARC.
+
+**Phase 3 — Releases + updater.** Permanent release key (backed up twice), CI-signed builds,
+manifest with sha256/min_supported/staged %, in-app updater verifying hash + signer, rollback
+rehearsed. Download page in Telugu explaining the "unknown app" prompt.
+*Done:* tagged commit reaches a test phone unattended; tampered APK refused; rollback rehearsed.
+
+**Phase 4 — Experience.** Rebuild Home around "Continue listening"; Telugu-first copy; 200 % font
+pass; friendly error/offline states; auto-download next chapter; self-hosted crash reporting.
+*Done:* the over-60 usability test passes three tasks unaided.
+
+**Phase 5 — Verification, then share.** Full security review against §18.4 (ASVS L2 / MASVS
+checklist), fix every High; runbooks written; then the app is shared by word of mouth.
+
+### 18.7 Explicitly rejected (do not reintroduce)
+- Store listings, advertising, public links to the app.
+- Long-lived or non-rotating tokens; tokens in URLs; password composition rules instead of a
+  breached-password check; account-revealing error messages.
+- Debug-signed builds; a signing key without an off-site backup; an updater that skips
+  hash or signer checks.
+- Certificate pinning to Cloudflare's rotating leaf certificate.
+- An unbacked-up production database.
+- Any screen that needs instructions to use.
