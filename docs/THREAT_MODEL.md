@@ -35,7 +35,7 @@ Sravanam protects five classes of asset: **accounts** (email + Argon2 password h
 |----|----------|--------|--------------------------------------|---------------|-------------------------------|
 | S-01 | TB-2 / TB-3 | **Spoofed client IP:** a client on the docker bridge (not via Cloudflare) sets `CF-Connecting-IP` to any value and bypasses rate limits. | `TrustedProxyMiddleware` in `api/app/web_security.py`: rewrites `scope["client"]` only when socket peer is in `TRUSTED_PROXIES` and validates `CF-Connecting-IP` as a valid IP. | Low | Phase 1 — per-user rate caps on media |
 | S-02 | TB-3 | **Untrusted proxy header injection:** a non-trusted client sends a fake `CF-Connecting-IP` that slips past middleware. | `_header()` in `web_security.py` reads raw headers; only trusted peers get their header value applied. | Low | Phase 1 — documented in §18.4 |
-| S-03 | TB-9 | **Stolen refresh token:** a compromised Android device's Keystore token is extracted and replayed on another phone. | Tokens stored in `Android Keystore` (§18.4); optional binding to Keystore device key mentioned. | Medium | Phase 2 — refresh rotation with reuse detection; bind to Keystore key |
+| S-03 | TB-9 | **Stolen login token from the phone:** the 7-day JWT is read off a phone (rooted device, `adb backup`, or an Android cloud backup restored elsewhere) and replayed. | **None yet.** Token is stored in plain `SharedPreferences` (`mobile/lib/app_state.dart`, key `auth.token`); `android:allowBackup` is not disabled in `AndroidManifest.xml`, so the token can leave the device in a backup. Verified by Hermes 2026-12-19. | **High** | Phase 2b — move tokens to `flutter_secure_storage` (Keystore-backed), set `allowBackup=false` + data-extraction rules, short-lived access + rotating refresh |
 | S-04 | TB-9 | **Replayed refresh token:** the same refresh token is used twice without revocation, allowing parallel sessions on different devices. | Refresh rotation described in §18.3; reuse detection planned but not yet built. | Medium | Phase 2 — rotate refresh token on every use; revoke session family on replay |
 | S-05 | TB-9 / S-04 | **Token algorithm confusion:** an attacker issues a JWT signed with `none` or a different algorithm, bypassing signature verification. | `decode_token()` in `api/app/security.py` accepts only the configured HMAC algorithm from `settings.jwt_algorithm`; validator rejects non-HMAC values. | Low | Already implemented — "none" rejected by config validator (§18.3) |
 | S-06 | TB-9 | **Enumeration via login:** attacker sends different passwords for unknown/known emails and distinguishes responses by timing (unknown email skips Argon2). | `burn_password_check()` in `api/app/security.py` spends one Argon2 verify on the unknown-email path so response time is indistinguishable. | Low | Already implemented (§18.3) |
@@ -80,6 +80,8 @@ Sravanam protects five classes of asset: **accounts** (email + Argon2 password h
 | G-10 | **DB restore runbook rehearsed** — the restore procedure exists in ops/README.md but has not been formally rehearsed as a documented process. | Phase 1 (§18.6) | High |
 
 ---
+
+- **G-11 — Token at rest on the phone (Phase 2b):** login token in plain SharedPreferences and included in Android backups. See S-03.
 
 ## 5. Review checklist
 
