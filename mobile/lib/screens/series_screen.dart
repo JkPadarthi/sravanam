@@ -50,7 +50,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
       setState(() => _detail = detail);
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.friendly);
+      setState(() => _error = e.friendlyIn(context.s));
     } finally {
       if (mounted) setState(() => _loading = false);
     }

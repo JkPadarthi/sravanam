@@ -14,12 +14,25 @@ class User {
     required this.name,
     required this.email,
     required this.isAdmin,
+    this.emailVerified,
   });
 
   final int id;
   final String name;
   final String email;
   final bool isAdmin;
+
+  /// From `GET /auth/me`; null when the response did not say (sign-in
+  /// responses, a v1.8.9 cache).
+  final bool? emailVerified;
+
+  User copyWith({bool? emailVerified}) => User(
+    id: id,
+    name: name,
+    email: email,
+    isAdmin: isAdmin,
+    emailVerified: emailVerified ?? this.emailVerified,
+  );
 
   String get initial {
     final n = name.trim();
@@ -32,6 +45,7 @@ class User {
     name: (j['name'] as String?) ?? '',
     email: (j['email'] as String?) ?? '',
     isAdmin: (j['is_admin'] as bool?) ?? false,
+    emailVerified: j['email_verified'] as bool?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -39,6 +53,7 @@ class User {
     'name': name,
     'email': email,
     'is_admin': isAdmin,
+    if (emailVerified != null) 'email_verified': emailVerified,
   };
 }
 

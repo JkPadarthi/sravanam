@@ -632,9 +632,13 @@ class Api {
     await _send('POST', '/auth/logout-all');
   }
 
-  /// The server keeps this phone's session and ends every other one.
-  Future<void> changePassword({required String current, required String next}) async {
-    await _send('POST', '/auth/password', body: {'current': current, 'new': next});
+  /// The server keeps this phone's session and ends every other one. A legacy
+  /// caller's own token is cut off too; the server hands back a new one, which
+  /// is returned here (null for app2 sessions).
+  Future<String?> changePassword({required String current, required String next}) async {
+    final j = await _send('POST', '/auth/password', body: {'current': current, 'new': next});
+    final fresh = j is Map<String, dynamic> ? j['access_token'] : null;
+    return fresh is String && fresh.isNotEmpty ? fresh : null;
   }
 
   // ------------------------------------------------------------- catalog

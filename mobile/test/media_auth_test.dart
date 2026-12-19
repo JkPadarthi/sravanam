@@ -170,7 +170,7 @@ void main() {
       await playback.openSeries(series: _series, items: _items(6), index: 1);
 
       final urls = [
-        for (final m in (native.queues.single['items']! as List).cast<Map<String, Object?>>())
+        for (final m in (native.queues.single['items']! as List<Object?>).cast<Map<String, Object?>>())
           m['url']! as String,
       ];
       // Chapters 2..5 (index 1 + window of 4): signed, so they keep playing to
@@ -206,7 +206,7 @@ void main() {
       expect(native.queues, hasLength(2));
       expect(native.queues.last['position'], const Duration(minutes: 25));
       expect(native.queues.last['index'], 0);
-      expect((native.queues.last['headers']! as Map)['Authorization'], 'Bearer new1');
+      expect((native.queues.last['headers']! as Map<String, String>)['Authorization'], 'Bearer new1');
 
       // A second 401 right away does not loop.
       native.events.add(const MediaSnapshot(

@@ -31,7 +31,7 @@ class FakeServer {
     final auth = req.headers['Authorization'];
     if (req.url.path == '/auth/refresh') {
       refreshCalls++;
-      final presented = (jsonDecode(req.body) as Map)['refresh_token'] as String;
+      final presented = (jsonDecode(req.body) as Map<String, dynamic>)['refresh_token'] as String;
       log.add('refresh $presented');
       await Future<void>.delayed(refreshDelay);
       if (refreshRefused || burnt.contains(presented)) {

@@ -5,6 +5,8 @@ import '../config.dart';
 import '../scope.dart';
 import '../strings.dart';
 import '../theme.dart';
+import 'auth_widgets.dart';
+import 'forgot_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -54,7 +56,8 @@ class _LoginScreenState extends State<LoginScreen> {
       // The app root swaps to the signed-in shell on the state change.
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.status == 0 ? e.friendly : e.message);
+      // A 401 here is "wrong email or password", never "session expired".
+      setState(() => _error = !_register && e.status == 401 ? s('errBadLogin') : e.friendlyIn(s));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -113,6 +116,13 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 24),
 
+                    // Why this phone is on the sign-in screen when nobody
+                    // pressed "Sign out" (another phone ended it, a reset).
+                    if (AppScope.of(context).signedOutReason case final reason?) ...[
+                      InfoNote(s(reason), icon: Icons.info_outline),
+                      const SizedBox(height: 16),
+                    ],
+
                     _Tabs(
                       register: _register,
                       onChanged: (v) => setState(() {
@@ -169,6 +179,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               prefixIcon: const Icon(Icons.lock_outline, size: 20),
                               helperText: _register ? s('passwordHint') : null,
                               suffixIcon: IconButton(
+                                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                                tooltip: _obscure ? s('showPassword') : s('hidePassword'),
                                 onPressed: () => setState(() => _obscure = !_obscure),
                                 icon: Icon(
                                   _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
@@ -187,29 +199,27 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
 
-                    if (_error != null) ...[
-                      const SizedBox(height: 14),
-                      Container(
-                        padding: const EdgeInsets.all(13),
-                        decoration: BoxDecoration(
-                          color: p.over.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: p.over.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.error_outline, size: 17, color: p.over),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: Text(
-                                _error!,
-                                style: T.body(13, color: p.ink, height: 1.45),
-                              ),
-                            ),
-                          ],
+                    if (!_register)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                          onPressed: _busy
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ForgotPasswordScreen(
+                                      initialEmail: _email.text.trim(),
+                                    ),
+                                  ),
+                                ),
+                          child: Text(s('forgotPassword'), style: T.body(15, wght: 560)),
                         ),
                       ),
+
+                    if (_error != null) ...[
+                      const SizedBox(height: 14),
+                      ErrorNote(_error!),
                     ],
 
                     const SizedBox(height: 18),

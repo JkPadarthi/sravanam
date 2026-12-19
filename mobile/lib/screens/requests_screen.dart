@@ -44,7 +44,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
         ..showSnackBar(SnackBar(content: Text(s('requestSent'))));
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.friendly);
+      setState(() => _error = e.friendlyIn(context.s));
     }
   }
 

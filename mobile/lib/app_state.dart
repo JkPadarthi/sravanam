@@ -310,9 +310,66 @@ class AppState extends ChangeNotifier {
     phase = Phase.signedIn;
     signedOutReason = null;
     libraryError = null;
+    _verifyGate = false;
+    verifyPromptShown = false;
     await persistUser();
     notifyListeners();
     await loadLibrary();
+    // Sign-in responses do not say whether the address is confirmed.
+    await refreshAccount();
+  }
+
+  // --------------------------------------------------------------- account
+
+  /// Set when the server answered `verify_email`, or `/auth/me` says the
+  /// address is unconfirmed. Never blocks playback by itself.
+  bool _verifyGate = false;
+
+  bool get needsVerification => user?.emailVerified == false || _verifyGate;
+
+  /// The verification screen opens by itself once per launch, not on every
+  /// rebuild; after "Later" the banner stays.
+  bool verifyPromptShown = false;
+
+  /// Re-reads `/auth/me` (verification state, name, email). Quiet on failure.
+  Future<void> refreshAccount() async {
+    try {
+      user = await api.me();
+      await persistUser();
+      notifyListeners();
+    } on ApiException catch (e) {
+      _noteVerification(e);
+    }
+  }
+
+  void _noteVerification(ApiException e) {
+    if (!e.needsVerification || _verifyGate) return;
+    _verifyGate = true;
+    notifyListeners();
+  }
+
+  Future<void> markVerified() async {
+    _verifyGate = false;
+    user = user?.copyWith(emailVerified: true);
+    await persistUser();
+    notifyListeners();
+  }
+
+  /// Every phone, this one included.
+  Future<void> signOutEverywhere() async {
+    await api.logoutAll();
+    await signOut();
+  }
+
+  Future<void> changePassword({required String current, required String next}) async {
+    final freshLegacy = await api.changePassword(current: current, next: next);
+    if (freshLegacy != null && api.isLegacy) {
+      // Not upgraded yet (offline at first launch): keep the replacement where
+      // the upgrade will look for it.
+      api.token = freshLegacy;
+      final prefs = _prefs ??= await SharedPreferences.getInstance();
+      await prefs.setString(_kLegacyToken, freshLegacy);
+    }
   }
 
   /// Removes the account on the server, then clears the local session. Play
@@ -330,6 +387,8 @@ class AppState extends ChangeNotifier {
     user = null;
     phase = Phase.signedOut;
     signedOutReason = reason;
+    _verifyGate = false;
+    verifyPromptShown = false;
     series = const [];
     resume = const [];
     continueRows = const [];
@@ -393,6 +452,7 @@ class AppState extends ChangeNotifier {
         await signOut(reason: 'errSessionEnded');
         return;
       }
+      _noteVerification(e);
       libraryError = e.friendlyIn(S(lang));
     } finally {
       loadingLibrary = false;

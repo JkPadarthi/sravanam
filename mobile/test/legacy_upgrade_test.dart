@@ -24,7 +24,7 @@ class UpgradeServer {
     final auth = req.headers['Authorization'];
     if (req.url.path == '/auth/upgrade') {
       upgradeCalls++;
-      deviceName = (jsonDecode(req.body) as Map)['device_name'] as String?;
+      deviceName = (jsonDecode(req.body) as Map<String, dynamic>)['device_name'] as String?;
       if (auth != 'Bearer legacy' || legacyDead) {
         return http.Response('{"detail":"Session ended"}', 401);
       }
