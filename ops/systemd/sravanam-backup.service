@@ -1,0 +1,13 @@
+[Unit]
+Description=Sravanam Postgres encrypted backup
+Documentation=file:/home/Bunny/Hermes/via/apps/sravanam/ops/README.md
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=Bunny
+EnvironmentFile=/home/Bunny/.config/sravanam-backup.env
+ExecStart=/usr/bin/python3 /home/Bunny/Hermes/via/apps/sravanam/ops/backup_db.py
+Nice=10
+IOSchedulingClass=idle
