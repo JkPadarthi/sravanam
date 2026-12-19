@@ -65,6 +65,8 @@ def encrypt(recipient: str, plain: pathlib.Path, dest: pathlib.Path) -> None:
             "gpg",
             "--batch",
             "--yes",
+            "--trust-model",
+            "always",
             "--encrypt",
             "--recipient",
             recipient,

@@ -92,6 +92,19 @@ python3 ops/restore_rehearsal.py /home/Bunny/backups/sravanam/sravanam-YYYYmmdd-
 It prints a row count for every table and exits 0 only when `users` and
 `items` exist and are non-empty.
 
+## Where the keys live
+
+- **abhi (production)** holds ONLY the public key: `gpg --import sravanam-backup.pub.asc`.
+  The private key is never copied to abhi, so a compromise of abhi cannot read old backups.
+- The private key lives on **bharat** (and an offline copy), and `restore_rehearsal.py` runs
+  on bharat against the off-host copy (`SRAVANAM_BACKUP_RSYNC_DEST` target), e.g.:
+
+  ```sh
+  SRAVANAM_BACKUP_DIR=/home/Bunny/backups/sravanam-offsite python3 ops/restore_rehearsal.py
+  ```
+
+- Rehearse a restore monthly; the result line to look for is `ok: restore rehearsal passed`.
+
 ## Real restore into production
 
 Pick the backup to restore, decrypt it to a private temp file, stop the API,

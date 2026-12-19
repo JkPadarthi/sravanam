@@ -147,6 +147,26 @@ class BackupTests(unittest.TestCase):
         self.assertFalse(fake.ran("gpg"))
         self.assertEqual(list(self.dir.iterdir()), [])
 
+    def test_encrypt_uses_trust_model_always(self):
+        fake = FakeSubprocess()
+        self.run_backup(fake)
+
+        # Find the gpg call and verify --trust-model always is present
+        gpg_calls = [
+            (cmd, kwargs) for cmd, kwargs in fake.calls if "gpg" in cmd
+        ]
+        self.assertGreater(len(gpg_calls), 0, "Expected at least one gpg call")
+
+        # Check that --trust-model and always appear consecutively in the argv
+        found = False
+        for cmd, _ in gpg_calls:
+            str_cmd = [str(part) for part in cmd]
+            for i, arg in enumerate(str_cmd):
+                if arg == "--trust-model" and i + 1 < len(str_cmd) and str_cmd[i + 1] == "always":
+                    found = True
+                    break
+        self.assertTrue(found, "Expected --trust-model always in gpg argv")
+
 
 if __name__ == "__main__":
     unittest.main()
