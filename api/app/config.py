@@ -23,6 +23,34 @@ class Settings(BaseSettings):
     # Set e.g. CORS_ORIGINS='["https://example.org"]' only for a separately hosted client.
     cors_origins: list[str] = []
 
+    # The reverse proxy in front of the API (cloudflared on the host, reaching the
+    # container through the docker bridge). Only a request whose *socket peer* is in
+    # one of these networks may tell us the client IP (CF-Connecting-IP) or the
+    # scheme (X-Forwarded-Proto); anyone else is taken at their socket address.
+    # JSON list in the env, e.g. TRUSTED_PROXIES='["172.18.0.1/32"]'.
+    trusted_proxies: list[str] = ["127.0.0.1/32", "::1/128", "172.16.0.0/12"]
+    # Sent only on responses that went out over TLS (directly or via a trusted proxy).
+    hsts_max_age: int = 60 * 60 * 24 * 365
+
+    # Rate limits: fixed windows counted in Postgres, so both uvicorn workers share
+    # them. `attempts / window seconds`.
+    rate_limit_enabled: bool = True
+    rl_login_ip_email: int = 5
+    rl_login_ip_email_window_s: int = 60
+    rl_login_ip: int = 20
+    rl_login_ip_window_s: int = 60
+    rl_register_ip: int = 3
+    rl_register_ip_window_s: int = 60 * 60
+
+    @field_validator("jwt_algorithm")
+    @classmethod
+    def _hmac_alg_only(cls, v: str) -> str:
+        # The secret is a shared HMAC key; "none" or an asymmetric alg here would be
+        # a misconfiguration, never a feature.
+        if v not in ("HS256", "HS384", "HS512"):
+            raise ValueError("JWT_ALGORITHM must be one of HS256, HS384, HS512")
+        return v
+
     @field_validator("jwt_secret")
     @classmethod
     def _secret_must_be_real(cls, v: str) -> str:

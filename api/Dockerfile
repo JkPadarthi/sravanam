@@ -15,4 +15,7 @@ COPY api/alembic ./alembic
 COPY web ./web
 
 EXPOSE 8110
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8110", "--workers", "2", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# --no-proxy-headers: `--forwarded-allow-ips *` let any client set X-Forwarded-For
+# and pick its own IP. The app trusts CF-Connecting-IP / X-Forwarded-Proto only
+# from TRUSTED_PROXIES (app/web_security.py).
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8110", "--workers", "2", "--no-proxy-headers"]

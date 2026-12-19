@@ -146,3 +146,12 @@ class WebhookEvent(Base):
     razorpay_event_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     payload_json: Mapped[str] = mapped_column(Text, default="{}")
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class RateLimit(Base):
+    """One fixed-window counter. `key` is `bucket:window:hmac(identity)` — the
+    identity (an IP, or IP + email) is never stored in the clear."""
+
+    __tablename__ = "rate_limits"
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

@@ -9,6 +9,9 @@ from argon2 import PasswordHasher
 from app.config import settings
 
 _ph = PasswordHasher()
+# Verified against when the email is unknown, so "no such account" costs the same
+# Argon2 work as "wrong password" and the two cannot be told apart by timing.
+_DUMMY_HASH = _ph.hash("sravanam-dummy-password-never-matches")
 
 
 def hash_password(plain: str) -> str:
@@ -22,17 +25,34 @@ def verify_password(hashed: str, plain: str) -> bool:
         return False
 
 
+def burn_password_check(plain: str) -> None:
+    """Spend one Argon2 verify on nothing (unknown-email login path)."""
+    verify_password(_DUMMY_HASH, plain)
+
+
 def create_access_token(user_id: int) -> str:
-    exp = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
+    now = datetime.now(timezone.utc)
+    exp = now + timedelta(minutes=settings.jwt_expire_minutes)
     return jwt.encode(
-        {"sub": str(user_id), "exp": exp},
+        {"sub": str(user_id), "iat": now, "exp": exp},
         settings.jwt_secret,
         algorithm=settings.jwt_algorithm,
     )
 
 
 def decode_token(token: str) -> dict:
-    return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    """Only the one configured HMAC algorithm (never `none`), and `exp` is mandatory.
+
+    `iat` is written on every new token but not yet *required*: tokens issued before
+    it existed are still inside their 7-day lifetime, and requiring it would sign
+    every phone out at deploy. Require it once JWT_EXPIRE_MINUTES has passed.
+    """
+    return jwt.decode(
+        token,
+        settings.jwt_secret,
+        algorithms=[settings.jwt_algorithm],
+        options={"require": ["exp", "sub"]},
+    )
 
 
 # ---- signed media URLs -------------------------------------------------------
