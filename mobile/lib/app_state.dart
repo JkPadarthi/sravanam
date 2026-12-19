@@ -14,6 +14,7 @@ import 'notices.dart';
 import 'player.dart';
 import 'strings.dart';
 import 'telugu_titles.dart';
+import 'token_store.dart';
 
 enum Phase { booting, signedOut, signedIn }
 
@@ -23,8 +24,9 @@ enum Phase { booting, signedOut, signedIn }
 /// Deliberately a single `ChangeNotifier` rather than a dependency-injection
 /// graph — one app, one user, one queue. Screens rebuild from [AppScope].
 class AppState extends ChangeNotifier {
-  AppState() {
-    api = Api();
+  AppState({TokenStore? store, Api? api})
+    : store = store ?? SecureTokenStore(),
+      api = api ?? Api() {
     playback = PlaybackService(
       api: api,
       downloads: downloads,
@@ -42,14 +44,19 @@ class AppState extends ChangeNotifier {
 
   late final DownloadNotifier _downloadNotifier;
 
-  static const String _kToken = 'auth.token';
-  static const String _kUser = 'auth.user';
+  /// v1.8.9 kept the token and the account JSON here, in plain
+  /// SharedPreferences. Read once to carry the user over, then deleted.
+  static const String _kLegacyToken = 'auth.token';
+  static const String _kLegacyUser = 'auth.user';
   static const String _kTheme = 'pref.theme';
   static const String _kLang = 'pref.lang';
   static const String _kLibSort = 'pref.libsort';
   static const String _kQueue = 'queue.snapshot';
 
-  late final Api api;
+  final Api api;
+
+  /// Tokens and the cached account. Never SharedPreferences.
+  final TokenStore store;
   final DownloadStore downloads = DownloadStore();
   late final PlaybackService playback;
 
@@ -171,19 +178,22 @@ class AppState extends ChangeNotifier {
     lang = prefs.getString(_kLang) == 'te' ? Lang.te : Lang.en;
     librarySort = _sortFrom(prefs.getString(_kLibSort));
 
-    await downloads.load();
+    try {
+      await downloads.load();
+    } on Object {
+      // No storage directory (tests, a broken mount): the list stays empty and
+      // the app still opens.
+    }
 
-    final token = prefs.getString(_kToken);
-    final cachedUser = prefs.getString(_kUser);
+    var token = await store.read(SecureKeys.access);
+    var cachedUser = await store.read(SecureKeys.user);
+    if (token == null || token.isEmpty) {
+      token = prefs.getString(_kLegacyToken);
+      cachedUser = prefs.getString(_kLegacyUser);
+    }
     if (token != null && token.isNotEmpty) {
       api.token = token;
-      if (cachedUser != null && cachedUser.isNotEmpty) {
-        try {
-          user = User.fromJson(jsonDecodeMap(cachedUser));
-        } catch (_) {
-          user = null;
-        }
-      }
+      user = _decodeUser(cachedUser);
       phase = Phase.signedIn;
       notifyListeners();
       // A stale token must not look like a signed-in session for longer than
@@ -224,7 +234,7 @@ class AppState extends ChangeNotifier {
     user = signedInUser;
     phase = Phase.signedIn;
     libraryError = null;
-    await _prefs?.setString(_kToken, token);
+    await store.write(SecureKeys.access, token);
     await persistUser();
     notifyListeners();
     await loadLibrary();
@@ -249,19 +259,31 @@ class AppState extends ChangeNotifier {
     requests = const [];
     _details.clear();
     _positions.clear();
-    await _prefs?.remove(_kToken);
-    await _prefs?.remove(_kUser);
+    for (final k in SecureKeys.all) {
+      await store.delete(k);
+    }
+    final prefs = _prefs ??= await SharedPreferences.getInstance();
+    await prefs.remove(_kLegacyToken);
+    await prefs.remove(_kLegacyUser);
     notifyListeners();
   }
 
+  /// The account JSON goes to secure storage (it holds the email), encoded with
+  /// jsonEncode — a name with a quote or a backslash broke the old hand-built
+  /// string.
   Future<void> persistUser() async {
     final u = user;
     if (u == null) return;
-    await _prefs?.setString(
-      _kUser,
-      '{"id":${u.id},"name":"${u.name.replaceAll('"', r'\"')}",'
-      '"email":"${u.email.replaceAll('"', r'\"')}","is_admin":${u.isAdmin}}',
-    );
+    await store.write(SecureKeys.user, jsonEncode(u.toJson()));
+  }
+
+  static User? _decodeUser(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return User.fromJson(jsonDecodeMap(raw));
+    } on Object {
+      return null;
+    }
   }
 
   // ---------------------------------------------------------------- library

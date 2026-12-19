@@ -16,6 +16,10 @@ dependencies:
   # One HTTP client for both JSON and the media downloads; no dio needed.
   http: ^1.6.0
   shared_preferences: ^2.5.6
+  # Access + refresh tokens and the cached account (it holds the email) live
+  # here, encrypted with a key in the Android Keystore — never in
+  # SharedPreferences, which is a plain XML file (THREAT_MODEL S-03 / G-11).
+  flutter_secure_storage: ^10.0.0
   path_provider: ^2.1.6
   # No Dart audio package: playback is Media3 in android/ (PlaybackService), and
   # a second engine would compete with it for audio focus.
