@@ -308,6 +308,20 @@ class Api {
     await adoptPair(TokenPair.fromJson(decoded, _now()));
   }
 
+  /// For requests made outside [_send] — downloads and the native player —
+  /// that came back 401 with [usedAuthorization] (`Bearer …`). Refreshes only
+  /// if that is still the current token; if another caller already rotated
+  /// it, the fresh one is already in place. Throws if the session is over.
+  Future<void> recoverFromUnauthorized(String? usedAuthorization) async {
+    if (refreshToken == null) {
+      throw ApiException(401, 'Session ended', code: 'session_ended');
+    }
+    final current = token == null ? null : 'Bearer $token';
+    if (usedAuthorization == null || usedAuthorization == current) {
+      await refreshSession();
+    }
+  }
+
   /// Refreshes first if the access token is about to run out. A network
   /// failure here is not fatal: the token may still have a few seconds, and if
   /// not the request itself reports "offline".

@@ -32,10 +32,96 @@ class PlaybackService extends ChangeNotifier {
     required this.onFinished,
     this.onNotice,
     Lang Function()? langOf,
-  }) : langOf = langOf ?? (() => Lang.en) {
+    NativeAudio? native,
+  }) : langOf = langOf ?? (() => Lang.en),
+       _native = native ?? NativeAudio() {
     _native.start();
     _sub = _native.stream.listen(_onSnapshot);
-    _saveTimer = Timer.periodic(const Duration(seconds: 10), (_) => _saveNow());
+    _saveTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      _saveNow();
+      if (hasQueue) unawaited(_keepTokenFresh());
+    });
+    api.addTokenListener(_pushToken);
+    _pushToken(api.token);
+  }
+
+  // ------------------------------------------------- media auth (15-min tokens)
+  //
+  // The problem: ExoPlayer is handed a queue once, but a one-hour chapter keeps
+  // opening connections (Range requests after a seek, a buffer refill, a
+  // dropped socket) long after a 15-minute access token has died.
+  //
+  // The choice, three layers deep:
+  //  1. Header provider. The native side re-reads Authorization per request
+  //     (AuthHeader.kt); every token rotation is pushed there at once
+  //     ([_pushToken]), and while a queue is loaded the heartbeat keeps the
+  //     token fresh ([_keepTokenFresh]). This alone covers the normal case —
+  //     app open or screen off — with no queue reload and no audible gap.
+  //  2. Signed links for the current chapter and the next few
+  //     ([signedWindow]): GET /media/{id}/url is valid for hours and needs no
+  //     token, so those chapters play to the end even if Android has destroyed
+  //     the Flutter engine (app swiped away) and nothing can refresh tokens.
+  //     Only a window: one request per chapter, and a signature older than its
+  //     TTL would be no better than a stale header anyway.
+  //  3. Recovery. If a request still comes back 401 (a long pause past the
+  //     signature's life, a token killed server-side), refresh once and reopen
+  //     at the same position ([_recoverFromAuthFailure]).
+  // Rejected: one long-lived media token (that is the legacy token this phase
+  // removes), and giving the native side the refresh token (two refreshers
+  // racing would trip reuse detection and sign the user out).
+
+  /// Chapters from the current one that get a signed link at open.
+  static const int signedWindow = 4;
+
+  DateTime? _authRecoveredAt;
+
+  void _pushToken(String? token) {
+    unawaited(_native.setAuthorization(token == null ? null : 'Bearer $token'));
+  }
+
+  Future<void> _keepTokenFresh() async {
+    try {
+      await api.ensureFresh();
+    } on Object {
+      // Offline or signed out: the session layer handles both.
+    }
+  }
+
+  /// item id -> signed stream URL, for the not-downloaded chapters in the
+  /// window. All or nothing, and never slower than a few seconds: without
+  /// them the header path still works while the app is alive.
+  Future<Map<int, String>> _signWindow(List<Item> items, int index) async {
+    if (api.token == null) return const {};
+    final ids = <int>[
+      for (var i = index; i < items.length && i < index + signedWindow; i++)
+        if (_localUri(items[i].id) == null) items[i].id,
+    ];
+    if (ids.isEmpty) return const {};
+    try {
+      final uris = await Future.wait(ids.map(api.signedMediaUri))
+          .timeout(const Duration(seconds: 4));
+      return {for (var i = 0; i < ids.length; i++) ids[i]: uris[i].toString()};
+    } on Object {
+      return const {};
+    }
+  }
+
+  static bool _isAuthFailure(String error) =>
+      error.contains('HTTP 401') || error.contains('HTTP 403');
+
+  Future<void> _recoverFromAuthFailure() async {
+    final now = DateTime.now();
+    final last = _authRecoveredAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 60)) return;
+    _authRecoveredAt = now;
+    try {
+      // Forced: the native side saw a 401 with the token it holds.
+      await api.recoverFromUnauthorized(null);
+    } on ApiException {
+      // Session over (the app signs out) or offline (nothing to reopen with).
+      return;
+    }
+    await reloadCurrent();
   }
 
   final Api api;
@@ -58,7 +144,7 @@ class PlaybackService extends ChangeNotifier {
   /// titles must already be translated by then.
   final Lang Function() langOf;
 
-  final NativeAudio _native = NativeAudio();
+  final NativeAudio _native;
   StreamSubscription<MediaSnapshot>? _sub;
   Timer? _saveTimer;
   Timer? _sleepTimer;
@@ -211,8 +297,11 @@ class PlaybackService extends ChangeNotifier {
     _lastError = null;
 
     final start = _safeStart(items[_index], startAt);
+    // Fresh token right before the open, then signed links for the window.
+    await _keepTokenFresh();
+    final signed = await _signWindow(items, _index);
     await _native.setQueue(
-      items: [for (final i in items) _payload(i)],
+      items: [for (final i in items) _payload(i, url: signed[i.id])],
       index: _index,
       position: Duration(milliseconds: (start * 1000).round()),
       headers: api.mediaHeaders,
@@ -377,6 +466,7 @@ class PlaybackService extends ChangeNotifier {
 
     if (snap.error != null && snap.error != _lastError) {
       _lastError = snap.error;
+      if (_isAuthFailure(snap.error!)) unawaited(_recoverFromAuthFailure());
     }
 
     // ExoPlayer advances the playlist itself. An index change means the previous
@@ -448,6 +538,7 @@ class PlaybackService extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    api.removeTokenListener(_pushToken);
     _saveTimer?.cancel();
     _cancelSleepTimer();
     unawaited(_sub?.cancel() ?? Future.value());

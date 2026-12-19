@@ -128,7 +128,8 @@ Future<void> downloadItem(BuildContext context, {required Series series, require
       item: item,
       series: series,
       uri: state.api.downloadUri(item.id),
-      headers: state.api.mediaHeaders,
+      headers: state.api.freshMediaHeaders,
+      onUnauthorized: state.api.recoverFromUnauthorized,
     );
     if (context.mounted) showSnack(context, '${itemTitle(item.title, state.lang)} — downloaded');
   } on DownloadCancelled {
@@ -176,7 +177,8 @@ Future<void> downloadWholeSeries(
     series: series,
     items: items,
     uriFor: (id) => state.api.downloadUri(id),
-    headers: state.api.mediaHeaders,
+    headers: state.api.freshMediaHeaders,
+    onUnauthorized: state.api.recoverFromUnauthorized,
   );
   if (context.mounted) {
     final done = state.downloads.downloadedCount(items);

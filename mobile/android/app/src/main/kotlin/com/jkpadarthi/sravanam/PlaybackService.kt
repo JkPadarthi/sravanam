@@ -7,6 +7,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -26,7 +27,8 @@ class PlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
 
-    /** Kept so the Authorization header can be refreshed before each queue load. */
+    /** Kept for the non-secret headers (User-Agent). Authorization is NOT set
+     *  here: [AuthHeader] adds the current token per request. */
     lateinit var httpFactory: DefaultHttpDataSource.Factory
         private set
 
@@ -65,7 +67,12 @@ class PlaybackService : MediaSessionService() {
 
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(DefaultDataSource.Factory(this, httpFactory))
+                DefaultMediaSourceFactory(
+                    ResolvingDataSource.Factory(
+                        DefaultDataSource.Factory(this, httpFactory),
+                        AuthHeader.resolver,
+                    )
+                )
             )
             .setAudioAttributes(
                 AudioAttributes.Builder()
