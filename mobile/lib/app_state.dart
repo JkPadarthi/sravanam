@@ -204,6 +204,7 @@ class AppState extends ChangeNotifier {
       // A stale token must not look like a signed-in session for longer than
       // one round trip; but a cold-start network hiccup must not sign anyone out.
       try {
+        await _upgradeLegacy(prefs);
         user = await api.me();
         await persistUser();
         await loadLibrary();
@@ -241,6 +242,29 @@ class AppState extends ChangeNotifier {
     api.token = legacy;
     user = _decodeUser(await store.read(SecureKeys.user) ?? prefs.getString(_kLegacyUser));
     return true;
+  }
+
+  /// v1.8.9 → v1.9.0 with zero taps: swap the legacy 7-day token for an app2
+  /// pair, store the pair in secure storage, and only then delete the legacy
+  /// copy from SharedPreferences.
+  ///
+  /// Any failure except "that token is dead" leaves everything as it was: the
+  /// legacy token keeps working in memory and the next launch tries again.
+  /// Nobody is signed out for being offline on the day they update.
+  Future<void> _upgradeLegacy(SharedPreferences prefs) async {
+    final legacy = api.token;
+    if (legacy == null || !api.isLegacy) return;
+    try {
+      await api.upgradeLegacy(legacy);
+    } on ApiException catch (e) {
+      // 401: expired or revoked — v1.8.9 would have signed out here too, and
+      // the caller does exactly that.
+      if (e.unauthorized) rethrow;
+      return;
+    }
+    await persistUser();
+    await prefs.remove(_kLegacyToken);
+    await prefs.remove(_kLegacyUser);
   }
 
   /// Refresh order matters: the refresh token first, so a crash between writes

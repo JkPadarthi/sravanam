@@ -27,6 +27,8 @@ USER = {
     ("GET", "/auth/me"): None, ("DELETE", "/auth/me"): None,
     ("GET", "/auth/sessions"): None, ("DELETE", "/auth/sessions/{session_id}"): None,
     ("POST", "/auth/logout-all"): None,
+    # Bearer = a legacy 7-day token; swaps it for an app2 session (tests/test_upgrade.py).
+    ("POST", "/auth/upgrade"): {"device_name": "x"},
     ("POST", "/auth/password"): {"current": "x", "new": "long enough pw 2"},
     ("POST", "/auth/email"): {"password": "x", "new_email": "n@example.org"},
     ("GET", "/progress"): None, ("GET", "/progress/continue"): None,

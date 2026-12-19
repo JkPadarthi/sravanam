@@ -63,6 +63,10 @@ class AuthResponse(BaseModel):
     expires_in: int | None = None
 
 
+class UpgradeIn(BaseModel):
+    device_name: str | None = _device()
+
+
 class RefreshIn(BaseModel):
     refresh_token: str = Field(min_length=10, max_length=200)
 

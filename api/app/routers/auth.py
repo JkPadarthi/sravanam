@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -11,9 +12,10 @@ from app import mail_templates as mt
 from app import mailer, models, schemas, turnstile
 from app.config import settings
 from app.db import get_db
-from app.deps import get_current_user
+from app.deps import _bearer, _user_from_token, get_current_user
 from app.errors import ApiError
 from app.identity import (
+    audit,
     client_ip,
     code_purpose,
     is_app2,
@@ -30,6 +32,7 @@ from app.ratelimit import hit
 from app.security import (
     burn_password_check,
     create_access_token,
+    decode_token,
     hash_matches,
     hash_password,
     new_token,
@@ -200,6 +203,55 @@ def refresh(body: schemas.RefreshIn, request: Request, db: Session = Depends(get
         raise _BAD_REFRESH()
     pair = rotate(db, row)
     db.commit()
+    return pair
+
+
+_UPGRADE = "auth.upgrade"
+
+
+@router.post("/upgrade", response_model=schemas.TokenPair)
+def upgrade(body: schemas.UpgradeIn, request: Request,
+            cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
+            db: Session = Depends(get_db)):
+    """Swap a legacy 7-day token (no `sid`) for an app2 session, so a phone moving
+    from v1.8.9 to v1.9.0 stays signed in with zero taps.
+
+    Each legacy token upgrades into ONE live family: asking again with the same
+    token (the first answer was lost on a bad network) revokes the family it made
+    last time and hands out a fresh one. A copied legacy token therefore cannot
+    quietly mint a second 90-day session next to the real phone's — whichever side
+    upgrades last knocks the other out. The legacy token itself is not revoked
+    (that would need bumping token_version, which signs out every other phone of
+    the user still on v1.8.9); it dies by its own ≤7-day expiry."""
+    ip = _ip(request)
+    hit("upgrade:ip", ip, settings.rl_upgrade_ip, settings.rl_upgrade_window_s)
+    token = cred.credentials if cred and cred.scheme.lower() == "bearer" else None
+    if not token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing token")
+    try:
+        claims = decode_token(token)
+    except Exception:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token")
+    if "typ" in claims:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token")
+    if claims.get("sid") is not None:
+        raise ApiError(409, "already_upgraded", "This phone is already on the new sign-in.")
+    # Expiry, signature, token_version (logout-all / reset / password change) and
+    # approval: exactly the checks every legacy request gets.
+    user = _user_from_token(token, db, request)
+    hit("upgrade:user", str(user.id), settings.rl_upgrade_user, settings.rl_upgrade_window_s)
+
+    marker = token_hash("legacy-upgrade", token)[:40]
+    t, a = models.AuthSession, models.AuditLog
+    for (target,) in db.query(a.target).filter(a.action == _UPGRADE, a.actor_id == user.id,
+                                               a.target.like(f"{marker}:%")).all():
+        kill_family(db, target.split(":", 1)[1], "upgrade_retry")
+    pair, _ = start_session(db, user, body.device_name)
+    family = db.query(t.family_id).filter(t.token_hash == token_hash("refresh", pair["refresh_token"])).scalar()
+    # The audit row doubles as the "this legacy token already upgraded" record.
+    audit(db, request, user, _UPGRADE, f"{marker}:{family}")
+    db.commit()
+    # No new-device mail: it is the same phone the user already signed in on.
     return pair
 
 
