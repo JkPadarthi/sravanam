@@ -1,16 +1,34 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models, schemas
+from app.config import settings
 from app.db import get_db
 from app.deps import get_current_user
-from app.security import create_access_token, hash_password, verify_password
+from app.ratelimit import hit
+from app.security import (
+    burn_password_check,
+    create_access_token,
+    hash_password,
+    verify_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+# One message for "no such email" and "wrong password", so a login attempt never
+# tells anyone whether an address has an account.
+_BAD_LOGIN = "Invalid email or password"
+
+
+def _ip(request: Request) -> str:
+    # Already the real client: TrustedProxyMiddleware only rewrites it for a trusted peer.
+    return request.client.host if request.client else "unknown"
+
 
 @router.post("/register", response_model=schemas.AuthResponse)
-def register(body: schemas.RegisterIn, db: Session = Depends(get_db)):
+def register(body: schemas.RegisterIn, request: Request, db: Session = Depends(get_db)):
+    hit("register:ip", _ip(request), settings.rl_register_ip, settings.rl_register_ip_window_s)
     existing = db.query(models.User).filter(models.User.email == body.email.lower()).first()
     if existing:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email already registered")
@@ -23,7 +41,11 @@ def register(body: schemas.RegisterIn, db: Session = Depends(get_db)):
         password_hash=hash_password(body.password),
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # two sign-ups for one address raced past the check
+        db.rollback()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email already registered")
     db.refresh(user)
     return schemas.AuthResponse(
         access_token=create_access_token(user.id),
@@ -32,10 +54,17 @@ def register(body: schemas.RegisterIn, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=schemas.AuthResponse)
-def login(body: schemas.LoginIn, db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.email == body.email.lower()).first()
-    if user is None or not verify_password(user.password_hash, body.password):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)):
+    ip, email = _ip(request), body.email.lower()
+    hit("login:ip", ip, settings.rl_login_ip, settings.rl_login_ip_window_s)
+    hit("login:ip_email", f"{ip}|{email}", settings.rl_login_ip_email,
+        settings.rl_login_ip_email_window_s)
+    user = db.query(models.User).filter(models.User.email == email).first()
+    if user is None:
+        burn_password_check(body.password)  # same Argon2 cost as a wrong password
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, _BAD_LOGIN)
+    if not verify_password(user.password_hash, body.password):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, _BAD_LOGIN)
     return schemas.AuthResponse(
         access_token=create_access_token(user.id),
         user=schemas.UserOut.model_validate(user),
