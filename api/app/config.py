@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     # become an unlimited oracle for the current password.
     rl_account_user: int = 10
     rl_account_user_window_s: int = 60 * 60
+    # PATCH /auth/me (app language), per account, same window. Own bucket so
+    # flipping the language never eats the password/email-change budget.
+    rl_lang_user: int = 30
     rl_page_ip: int = 60
     rl_page_ip_window_s: int = 60
     rl_admin_otp_fail: int = 5

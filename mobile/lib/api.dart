@@ -201,6 +201,11 @@ class Api {
   /// Sent as `device_name` on sign-in, so "Phones signed in" reads like a phone.
   String deviceName = 'Android phone';
 
+  /// The app's language, 'te' or 'en' (AppState keeps it current). Sent on
+  /// sign-in, sign-up and the legacy upgrade so the server mails this account
+  /// in it; null sends nothing and the server keeps what it had.
+  String? lang;
+
   /// Called with every new pair BEFORE it is used. The old refresh token is
   /// already dead on the server once rotation answers; if the app died with
   /// only the old one on disk, the next launch would replay it, trip reuse
@@ -538,6 +543,7 @@ class Api {
         'password': password,
         'client': 'app2',
         'device_name': deviceName,
+        if (lang != null) 'lang': lang,
       },
     );
     return _authResult(j);
@@ -556,6 +562,7 @@ class Api {
         'password': password,
         'client': 'app2',
         'device_name': deviceName,
+        if (lang != null) 'lang': lang,
       },
     );
     return _authResult(j);
@@ -582,7 +589,7 @@ class Api {
       'POST',
       '/auth/upgrade',
       bearer: legacyToken,
-      body: {'device_name': deviceName},
+      body: {'device_name': deviceName, if (lang != null) 'lang': lang},
     );
     if (j is! Map<String, dynamic>) {
       throw ApiException(500, 'The server sent an unexpected upgrade response.');
@@ -597,6 +604,12 @@ class Api {
   Future<User> me() async {
     final j = await _send('GET', '/auth/me');
     return User.fromJson(j as Map<String, dynamic>);
+  }
+
+  /// Tells the server the app's language ('te' / 'en'), so account mails
+  /// (codes, reset links, new-sign-in notices) go out in it.
+  Future<void> setLang(String code) async {
+    await _send('PATCH', '/auth/me', body: {'lang': code});
   }
 
   /// Always the same answer, whether or not the address has an account.

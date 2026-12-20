@@ -31,7 +31,8 @@ class AppState extends ChangeNotifier {
       _deviceName = deviceName ?? readDeviceName {
     this.api
       ..persistTokens = _persistPair
-      ..onSessionEnded = _sessionEnded;
+      ..onSessionEnded = _sessionEnded
+      ..lang = _langCode(lang);
     playback = PlaybackService(
       api: this.api,
       downloads: downloads,
@@ -188,6 +189,7 @@ class AppState extends ChangeNotifier {
 
     themeMode = _themeFrom(prefs.getString(_kTheme));
     lang = prefs.getString(_kLang) == 'te' ? Lang.te : Lang.en;
+    api.lang = _langCode(lang);
     librarySort = _sortFrom(prefs.getString(_kLibSort));
 
     try {
@@ -208,6 +210,9 @@ class AppState extends ChangeNotifier {
         await _upgradeLegacy(prefs);
         user = await api.me();
         await persistUser();
+        // A language change that never reached the server (offline, app
+        // killed) is retried here, once per launch.
+        if (user?.lang != _langCode(lang)) unawaited(_pushLang());
         await loadLibrary();
       } on ApiException catch (e) {
         if (e.unauthorized) {
@@ -674,10 +679,30 @@ class AppState extends ChangeNotifier {
 
   Future<void> setLang(Lang value) async {
     lang = value;
+    api.lang = _langCode(value);
     notifyListeners();
     // The notifier listens to the store, not to us, so tell it directly.
     _downloadNotifier.refresh();
-    await _prefs?.setString(_kLang, value == Lang.te ? 'te' : 'en');
+    await _prefs?.setString(_kLang, _langCode(value));
+    // Mails follow the app's language. Fire-and-forget: the switch is already
+    // done on this phone; a failure is retried at the next launch (boot) and
+    // healed by the next sign-in, which carries the language too.
+    if (signedIn) unawaited(_pushLang());
+  }
+
+  static String _langCode(Lang value) => value == Lang.te ? 'te' : 'en';
+
+  /// Never throws and never signs anyone out: the language is a preference,
+  /// not a reason to lose the session.
+  Future<void> _pushLang() async {
+    final code = _langCode(lang);
+    try {
+      await api.setLang(code);
+      user = user?.copyWith(lang: code);
+      await persistUser();
+    } on Object catch (e) {
+      api.lastError = 'Could not save the language on the server: $e';
+    }
   }
 
   Future<void> setLibrarySort(LibrarySort value) async {

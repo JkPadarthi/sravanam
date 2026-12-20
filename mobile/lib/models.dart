@@ -15,6 +15,7 @@ class User {
     required this.email,
     required this.isAdmin,
     this.emailVerified,
+    this.lang,
   });
 
   final int id;
@@ -26,12 +27,17 @@ class User {
   /// responses, a v1.8.9 cache).
   final bool? emailVerified;
 
-  User copyWith({bool? emailVerified}) => User(
+  /// The language the server mails this account in ('te' / 'en'), from
+  /// `GET /auth/me`; null when it was never reported (mails are bilingual).
+  final String? lang;
+
+  User copyWith({bool? emailVerified, String? lang}) => User(
     id: id,
     name: name,
     email: email,
     isAdmin: isAdmin,
     emailVerified: emailVerified ?? this.emailVerified,
+    lang: lang ?? this.lang,
   );
 
   String get initial {
@@ -46,6 +52,7 @@ class User {
     email: (j['email'] as String?) ?? '',
     isAdmin: (j['is_admin'] as bool?) ?? false,
     emailVerified: j['email_verified'] as bool?,
+    lang: j['lang'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -54,6 +61,7 @@ class User {
     'email': email,
     'is_admin': isAdmin,
     if (emailVerified != null) 'email_verified': emailVerified,
+    if (lang != null) 'lang': lang,
   };
 }
 
