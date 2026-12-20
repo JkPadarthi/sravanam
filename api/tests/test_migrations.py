@@ -8,6 +8,8 @@ from conftest import alembic_cfg
 RL = "9c4e1b7a2d58"
 IDENTITY = "b5e7c2d4a913"
 USER_LANG = "c6f3a1d8e2b7"
+DOWNLOAD_TICKETS = "d9e3f2a1b8c4"  # table only; already applied on prod 2026-12-19
+MERGE = "de78ab875805"
 NEW_TABLES = {"sessions", "email_codes", "reset_tokens", "app_settings", "audit_log"}
 NEW_USER_COLS = {"email_verified_at", "approved_at", "token_version", "totp_secret", "totp_enabled_at"}
 
@@ -20,8 +22,8 @@ def _user_cols():
     return {c["name"] for c in inspect(engine).get_columns("users")}
 
 
-def test_single_head_is_user_lang():
-    assert ScriptDirectory.from_config(alembic_cfg()).get_heads() == [USER_LANG]
+def test_single_head_is_the_merge():
+    assert ScriptDirectory.from_config(alembic_cfg()).get_heads() == [MERGE]
 
 
 def test_rate_limits_down_and_up():
@@ -106,3 +108,13 @@ def test_user_lang_down_and_up_keeps_rows_null():
     command.downgrade(cfg, IDENTITY)
     assert "lang" not in _user_cols()
     command.upgrade(cfg, "head")
+
+
+def test_download_tickets_table_down_and_up():
+    """The table prod already has. Downgrading past it drops it; head restores it."""
+    cfg = alembic_cfg()
+    assert "download_tickets" in _tables()
+    command.downgrade(cfg, IDENTITY)
+    assert "download_tickets" not in _tables()
+    command.upgrade(cfg, "head")
+    assert "download_tickets" in _tables()

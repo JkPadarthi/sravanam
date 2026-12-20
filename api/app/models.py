@@ -122,6 +122,19 @@ class Download(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class DownloadTicket(Base):
+    """Short-lived, single-item download pass. Bound to user + item, valid 6 h.
+    The ticket value is never stored; only its SHA-256 is kept. Revoked by
+    logout-all / password reset / account delete (via token_version + cascade)."""
+    __tablename__ = "download_tickets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), index=True)
+    ticket_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class Request(Base):
     __tablename__ = "requests"
     id: Mapped[int] = mapped_column(primary_key=True)
